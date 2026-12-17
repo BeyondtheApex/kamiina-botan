@@ -364,6 +364,23 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
     }
   }
 
+  int? _heldPointer;
+  double _resumeGoal = 0;
+  void _holdCharacter(PointerDownEvent event) {
+    if (!m.changingCharacter || !m.running || _heldPointer != null) return;
+    _heldPointer = event.pointer;
+    _resumeGoal = m.target;
+    m.jump(PageId.character, m.position);
+  }
+
+  void _releaseCharacter(PointerEvent event) {
+    if (_heldPointer != event.pointer) return;
+    _heldPointer = null;
+    if (m.changingCharacter && !m.running && dragging == null) {
+      m.settle(_resumeGoal);
+    }
+  }
+
   void begin(DragStartDetails details, bool vertical) {
     if (m.page == PageId.switching) return;
     final origin = details.localPosition;
@@ -383,6 +400,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
       return;
     }
     if (m.changingCharacter && !vertical) {
+      _heldPointer = null;
       next = null;
       dragging = PageId.character;
       base = m.position;
@@ -393,8 +411,9 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
     }
     final f = Framing(m);
     if (m.changingCharacter) {
-      final goal = m.running ? m.target : m.position.roundToDouble();
-      m.settle(goal);
+      _heldPointer = null;
+      dragging = PageId.character;
+      drag = 0;
       return;
     }
     if (m.position > 0) {
@@ -486,6 +505,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
       if (input.text.isNotEmpty) input.clear();
     }
     if (a == PageId.character) {
+      if (_vertical) return;
       m.jump(a, (base - drag / span(a)).clamp(0.0, 1.0));
       return;
     }
@@ -510,6 +530,14 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
     final speed = ((details?.primaryVelocity ?? 0) * sign(a) / span(a) * .13)
         .clamp(-.43, .43);
     if (a == PageId.character) {
+      if (_vertical) {
+        if (details != null &&
+            (drag > 70 || (details.primaryVelocity ?? 0) > 680)) {
+          next = PageId.search;
+        }
+        m.settle(_resumeGoal);
+        return;
+      }
       final fast = (details?.primaryVelocity ?? 0).abs() > 680;
       final goal = details == null
           ? 0.0
@@ -745,6 +773,15 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
                                 ),
                               if (m.page != PageId.home && !m.changingCharacter)
                                 overlay(f, mq.viewInsets.bottom * unit),
+                              if (m.changingCharacter)
+                                Positioned.fill(
+                                  child: Listener(
+                                    behavior: HitTestBehavior.opaque,
+                                    onPointerDown: _holdCharacter,
+                                    onPointerUp: _releaseCharacter,
+                                    onPointerCancel: _releaseCharacter,
+                                  ),
+                                ),
                             ],
                           ),
                         ),
