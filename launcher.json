@@ -11,6 +11,7 @@
     "shortcuts.list", "shortcuts.launch", "shortcuts.watch", "shortcuts.handlePin", "shortcuts.placements",
     "shortcuts.placementIcon", "shortcuts.openPlacement", "shortcuts.removePlacement", "config.get", "config.set", "wallpaper.get", "sensors.subscribe",
     "calendar.listCalendars", "calendar.readEvents", "calendar.watch", "contacts.pick", "contacts.describeSelected", "contacts.openSelected",
+    "display.activeMode", "display.supportedModes", "display.setPreferredMode",
     "storage.watch", "storage.read", "storage.writeBatch", "storage.delete",
     "widgets.providers", "widgets.list", "widgets.watch", "widgets.bind", "widgets.configure", "widgets.attachView",
     "widgets.release", "widgets.move", "widgets.resize",
