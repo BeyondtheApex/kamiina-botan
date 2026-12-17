@@ -4,8 +4,6 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import 'package:launcher_sdk/launcher_sdk.dart';
-
 import 'motion.dart';
 
 const riverTeal = Color(0xff548489);
@@ -472,18 +470,6 @@ class FolioWallpaper extends StatefulWidget {
 }
 
 class _WallState extends State<FolioWallpaper> with TickerProviderStateMixin {
-  @override
-  void initState() {
-    super.initState();
-    if (LauncherHost.available) {
-      LiveWallpaper.palette(
-        riverTeal.toARGB32(),
-        sakura.toARGB32(),
-        riverBank.toARGB32(),
-      ).catchError((Object e) => debugPrint('FOLIO palette $e'));
-    }
-  }
-
   late final Motion motion = Motion(true, this);
   @override
   void dispose() {

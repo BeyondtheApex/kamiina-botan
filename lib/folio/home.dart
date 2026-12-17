@@ -15,12 +15,14 @@ import '../system_widget_section.dart';
 import 'languages.dart';
 import 'media_controls.dart';
 import 'motion.dart';
+import 'palette.dart';
 import 'river.dart';
 import 'weather.dart';
 
 part 'components.dart';
 part 'pages.dart';
 part 'edition.dart';
+part 'colors.dart';
 part 'today.dart';
 part 'language.dart';
 part 'index.dart';
@@ -100,6 +102,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
       fromIndex = false,
       customPins = false;
   final playback = _Playback();
+  final palette = FolioPalette();
   String? preferredPlayer;
   List<String> copy = _defaultCopy;
   List<String> pins = [],
@@ -144,7 +147,10 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    m.onCharacterChanged = () => unawaited(save());
+    m.onCharacterChanged = () {
+      if (palette.sync) applyColors();
+      unawaited(save());
+    };
     m.addListener(land);
     if (LauncherHost.available) {
       LauncherHost.listenToDesktop(onHome: home, onConfiguration: load);
@@ -232,6 +238,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
         m.restoreRate(a['sensorHz']);
         m.restoreSplits(a);
         m.restoreArtwork(a);
+        palette.restore(a);
         loopGroups = a['loopGroups'] == true;
         edgePixels = a['edgePixels'] is int ? a['edgePixels'] as int : null;
         library.restore(a['library']);
@@ -279,6 +286,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
           'sun': m.sun,
           'swipeCharacter': m.swipeCharacter,
           'character': m.botan ? 'botan' : 'ibuki',
+          FolioPalette.key: palette.encode(),
           'canopy': m.canopy,
         }),
       });

@@ -159,11 +159,13 @@ extension Edition on _HomeState {
                   setting(
                     'Character',
                     m.botan ? lang.notes?.botanHint : lang.notes?.ibukiHint,
-                    _choices(
-                      const {false: 'Ibuki', true: 'Botan'},
-                      m.botan,
-                      (v) => m.botan = v,
-                    ),
+                    _choices(const {false: 'Ibuki', true: 'Botan'}, m.botan, (
+                      v,
+                    ) {
+                      if (m.botan == v) return;
+                      m.botan = v;
+                      if (palette.sync) applyColors();
+                    }),
                   ),
                   setting(
                     'Clock',
@@ -194,6 +196,7 @@ extension Edition on _HomeState {
                   playerSetting(),
                   favorites(shortcuts),
                 ]),
+                colorSettings(),
                 languageSettings(),
                 group('Directory', lang.notes?.directoryHint, [
                   setting(
@@ -407,6 +410,8 @@ extension Edition on _HomeState {
                   m.near = false;
                   m.sun = .22;
                   m.restoreArtwork(const {});
+                  palette.restore(const {});
+                  applyColors();
                   m.shadows = true;
                   m.amount = .82;
                   m.sensorHz = Motion.defaultHz;

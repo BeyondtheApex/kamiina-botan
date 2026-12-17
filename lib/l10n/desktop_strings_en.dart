@@ -74,6 +74,35 @@ class DesktopStringsEn extends DesktopStrings {
   String get characterSwipeHint => 'Swipe left for character · down for search';
 
   @override
+  String get colorsHint => 'Tap to edit · first color sets the system tone';
+
+  @override
+  String get syncColorsHint => 'Frequent switching may affect performance.';
+
+  @override
+  String get colorsSent =>
+      'Colors sent to the live wallpaper. System colors require permission in Manager.';
+
+  @override
+  String get colorsPending =>
+      'Colors saved. They’ll apply when the Folio live wallpaper connects.';
+
+  @override
+  String get colorDefault => 'Reset color';
+
+  @override
+  String get invalidColor => 'Enter six hex digits, e.g. 4D9FA5';
+
+  @override
+  String get colorPrimary => 'Primary';
+
+  @override
+  String get colorSecondary => 'Secondary';
+
+  @override
+  String get colorTertiary => 'Tertiary';
+
+  @override
   String get city => 'City';
 
   @override

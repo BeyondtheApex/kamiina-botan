@@ -224,6 +224,60 @@ abstract class DesktopStrings {
   /// **'Swipe left for character · down for search'**
   String get characterSwipeHint;
 
+  /// No description provided for @colorsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to edit · first color sets the system tone'**
+  String get colorsHint;
+
+  /// No description provided for @syncColorsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Frequent switching may affect performance.'**
+  String get syncColorsHint;
+
+  /// No description provided for @colorsSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Colors sent to the live wallpaper. System colors require permission in Manager.'**
+  String get colorsSent;
+
+  /// No description provided for @colorsPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Colors saved. They’ll apply when the Folio live wallpaper connects.'**
+  String get colorsPending;
+
+  /// No description provided for @colorDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset color'**
+  String get colorDefault;
+
+  /// No description provided for @invalidColor.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter six hex digits, e.g. 4D9FA5'**
+  String get invalidColor;
+
+  /// No description provided for @colorPrimary.
+  ///
+  /// In en, this message translates to:
+  /// **'Primary'**
+  String get colorPrimary;
+
+  /// No description provided for @colorSecondary.
+  ///
+  /// In en, this message translates to:
+  /// **'Secondary'**
+  String get colorSecondary;
+
+  /// No description provided for @colorTertiary.
+  ///
+  /// In en, this message translates to:
+  /// **'Tertiary'**
+  String get colorTertiary;
+
   /// No description provided for @city.
   ///
   /// In en, this message translates to:

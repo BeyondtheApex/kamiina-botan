@@ -7,6 +7,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:launcher_sdk/launcher_sdk.dart';
 
+import 'palette.dart';
+
 enum PageId { home, drawer, search, today, edition, switching, character }
 
 Offset interpolatePose(Offset from, Offset to, int elapsedUs, int spanUs) {
@@ -113,14 +115,25 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     sensorHz = value is int && rates.contains(value) ? value : defaultHz;
   }
 
+  bool _receivedPalette = false;
+  Future<void> _reportPalette(List<int> colors) async {
+    if (_dead || colors.length != 3) return;
+    try {
+      await LiveWallpaper.palette(colors[0], colors[1], colors[2]);
+    } catch (e) {
+      debugPrint('FOLIO palette $e');
+    }
+  }
+
   Future<void> _loadStandalone() async {
+    Map prefs = const {};
     try {
       final raw = (await const LauncherStorage.profile().read(
         keys: ['folio.v1'],
       )).values['folio.v1'];
+      if (raw is String) prefs = jsonDecode(raw) as Map;
       if (_dead || _wasLinked) return;
       if (raw is String) {
-        final prefs = jsonDecode(raw) as Map;
         restoreRate(prefs['sensorHz']);
         restoreSplits(prefs);
         restoreArtwork(prefs);
@@ -132,6 +145,9 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
       }
     } catch (e) {
       debugPrint('FOLIO wallpaper preferences $e');
+    } finally {
+      // A live update can arrive while the stored profile is still loading.
+      if (!_receivedPalette) _reportPalette(FolioPalette.lastApplied(prefs));
     }
     if (!_dead) _sense();
   }
@@ -251,6 +267,12 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
       }),
     );
     if (wallpaper) {
+      listeners.add(
+        FolioPalette.topic.watch().listen((colors) {
+          _receivedPalette = true;
+          _reportPalette(colors);
+        }),
+      );
       listeners.add(
         _topic.watch().listen((data) {
           if (data.length == payload.length) _accept(data);
