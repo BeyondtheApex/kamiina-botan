@@ -265,7 +265,7 @@ extension Pages on _HomeState {
       txt('01 / $number', 13, true, rose),
     ],
   );
-  Widget overlay(Framing f, double keyboard) {
+  Widget overlay(Framing f) {
     final page = f.switching
         ? (f.mix < .5 ? PageId.drawer : PageId.search)
         : m.page;
@@ -303,15 +303,13 @@ extension Pages on _HomeState {
                   25,
                   (page == PageId.drawer || page == PageId.search) ? top : 0,
                   page == PageId.drawer ? 12 : 25,
-                  page == PageId.search && keyboard > 0
-                      ? keyboard
-                      : bottom.clamp(20, 38),
+                  page == PageId.search ? 0 : bottom.clamp(20, 38),
                 ),
                 child: IgnorePointer(
                   ignoring: f.switching,
                   child: switch (page) {
                     PageId.drawer => indexPage(),
-                    PageId.search => searchPage(keyboard > 0),
+                    PageId.search => searchPage(),
                     PageId.today => today(),
                     _ => edition(),
                   },
@@ -379,7 +377,7 @@ extension Pages on _HomeState {
     );
   }
 
-  Widget searchPage(bool keyboard) {
+  Widget searchPage() {
     final term = input.text.trim();
     final found = term.isEmpty
         ? recent
@@ -392,64 +390,81 @@ extension Pages on _HomeState {
     void toggleFolder(_Folder f) => updateView(
       () => openSearchFolder = openSearchFolder == f.id ? null : f.id,
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        cap('B', index: fromIndex),
-        gap(keyboard ? 0 : 45),
-        title('Search', 48),
-        gap(keyboard ? 5 : 32),
-        TextField(
-          controller: input,
-          focusNode: focus,
-          onChanged: (_) => updateView(() {}),
-          onSubmitted: (_) {
-            if (found.firstOrNull case final _Folder folder) {
-              toggleFolder(folder);
-            } else if (found.isNotEmpty) {
-              launch(found.first);
-            }
-          },
-          style: const TextStyle(fontSize: 21, color: ink, fontFamily: 'serif'),
-          decoration: InputDecoration(
-            hintText: lang.menu.findApp,
-            prefixIcon: const Icon(Icons.search, size: 22),
-            suffixIcon: term.isEmpty
-                ? null
-                : IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => updateView(input.clear),
-                  ),
-          ),
+    final navigation = cap('B', index: fromIndex);
+    final heading = title('Search', 48);
+    final content = <Widget>[
+      TextField(
+        controller: input,
+        focusNode: focus,
+        onChanged: (_) => updateView(() {}),
+        onSubmitted: (_) {
+          if (found.firstOrNull case final _Folder folder) {
+            toggleFolder(folder);
+          } else if (found.isNotEmpty) {
+            launch(found.first);
+          }
+        },
+        style: const TextStyle(fontSize: 21, color: ink, fontFamily: 'serif'),
+        decoration: InputDecoration(
+          hintText: lang.menu.findApp,
+          prefixIcon: const Icon(Icons.search, size: 22),
+          suffixIcon: term.isEmpty
+              ? null
+              : IconButton(
+                  icon: const Icon(Icons.close),
+                  onPressed: () => updateView(input.clear),
+                ),
         ),
-        gap(18),
-        row([
-          txt(term.isEmpty ? 'Recent' : 'Matches', 16, true, rose),
-          txt(found.length.toString().padLeft(2, '0'), 15, true, rose),
-        ]),
-        Expanded(
-          child: ListView(
-            padding: EdgeInsets.zero,
+      ),
+      gap(18),
+      row([
+        txt(term.isEmpty ? 'Recent' : 'Matches', 16, true, rose),
+        txt(found.length.toString().padLeft(2, '0'), 15, true, rose),
+      ]),
+      Expanded(
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            for (final e in found)
+              if (e is _Folder) ...[
+                folderRow(e, openSearchFolder == e.id, () => toggleFolder(e)),
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 200),
+                  alignment: Alignment.topCenter,
+                  child: openSearchFolder == e.id
+                      ? folderContents(e)
+                      : const SizedBox.shrink(),
+                ),
+              ] else
+                item(e, search: true),
+            if (found.isEmpty) txt('No matching apps.', 17, true),
+          ],
+        ),
+      ),
+      line(),
+      action('All applications   ↗', () => go(PageId.drawer)),
+    ];
+    final safeBottom = bottom.clamp(20.0, 38.0);
+    // Follow each IME frame directly. Keep the field, results and application
+    // lookup outside this builder so only the surrounding spacing changes.
+    return Builder(
+      builder: (context) {
+        final ime = MediaQuery.viewInsetsOf(context).bottom * unit;
+        final compact = (ime / (pageHeight * .32)).clamp(0.0, 1.0);
+        return Padding(
+          padding: EdgeInsets.only(bottom: ime < safeBottom ? safeBottom : ime),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (final e in found)
-                if (e is _Folder) ...[
-                  folderRow(e, openSearchFolder == e.id, () => toggleFolder(e)),
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 200),
-                    alignment: Alignment.topCenter,
-                    child: openSearchFolder == e.id
-                        ? folderContents(e)
-                        : const SizedBox.shrink(),
-                  ),
-                ] else
-                  item(e, search: true),
-              if (found.isEmpty) txt('No matching apps.', 17, true),
+              navigation,
+              gap(45 * (1 - compact)),
+              heading,
+              gap(32 - 27 * compact),
+              ...content,
             ],
           ),
-        ),
-        line(),
-        action('All applications   ↗', () => go(PageId.drawer)),
-      ],
+        );
+      },
     );
   }
 }

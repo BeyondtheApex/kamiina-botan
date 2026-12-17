@@ -13,6 +13,7 @@ import '../catalog.dart';
 import '../desktop_strings.dart';
 import '../system_widget_section.dart';
 import 'languages.dart';
+import 'display.dart';
 import 'media_controls.dart';
 import 'motion.dart';
 import 'palette.dart';
@@ -103,6 +104,25 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
       customPins = false;
   final playback = _Playback();
   final palette = FolioPalette();
+  final display = FolioDisplay();
+  bool changingRate = false;
+
+  Future<void> selectRate(int rate, {bool restoring = false}) async {
+    if (changingRate || !LauncherHost.available) return;
+    changingRate = true;
+    try {
+      await display.request(rate);
+      if (!mounted) return;
+      setState(() {});
+      if (!restoring) await save();
+    } catch (error) {
+      debugPrint('FOLIO refresh rate $error');
+      if (mounted && !restoring) message(lang.menu.rateUnavailable);
+    } finally {
+      changingRate = false;
+    }
+  }
+
   String? preferredPlayer;
   List<String> copy = _defaultCopy;
   List<String> pins = [],
@@ -193,6 +213,9 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
       final raw = (await store.read(keys: ['folio.v1'])).values['folio.v1'];
       if (raw is! String || !mounted) return;
       final a = jsonDecode(raw) as Map;
+      final requested = a['refreshHz'];
+      final hz = requested is int && requested > 0 ? requested : 0;
+      if (hz != display.hz) unawaited(selectRate(hz, restoring: true));
       setState(() {
         layout =
             _ShortcutLayout.values
@@ -272,6 +295,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
           'swapGestures': swapGestures,
           'directSwitch': directSwitch,
           'speed': m.speed,
+          'refreshHz': display.hz,
           'near': m.near,
           'shadow': m.shadows,
           'amount': m.amount,
@@ -641,8 +665,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
           return order != 0 ? order : a.name.compareTo(b.name);
         });
     }
-    final mq = MediaQuery.of(context);
-    unit = pageHeight / mq.size.height;
+    unit = pageHeight / MediaQuery.sizeOf(context).height;
     return Scaffold(
       resizeToAvoidBottomInset: false,
       body: AnimatedBuilder(
@@ -664,8 +687,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
                   child: SizedBox(
                     width: 400,
                     height: pageHeight,
-                    child: MediaQuery(
-                      data: mq.copyWith(textScaler: TextScaler.noScaling),
+                    child: MediaQuery.withNoTextScaling(
                       child: DefaultTextStyle(
                         style: const TextStyle(
                           fontFamily: 'serif',
@@ -778,7 +800,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
                                   }, const SizedBox.expand()),
                                 ),
                               if (m.page != PageId.home && !m.changingCharacter)
-                                overlay(f, mq.viewInsets.bottom * unit),
+                                overlay(f),
                               if (m.changingCharacter)
                                 Positioned.fill(
                                   child: Listener(

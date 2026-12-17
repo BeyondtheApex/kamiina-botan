@@ -638,6 +638,18 @@ abstract class DesktopStrings {
   /// **'Navigation and animations'**
   String get motionHint;
 
+  /// No description provided for @rateHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Higher rates use more power'**
+  String get rateHint;
+
+  /// No description provided for @rateUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Display mode unavailable. Try again on the home screen.'**
+  String get rateUnavailable;
+
   /// No description provided for @moveDown.
   ///
   /// In en, this message translates to:

@@ -1,6 +1,49 @@
 part of 'home.dart';
 
 extension Edition on _HomeState {
+  Future<void> chooseRefreshRate() async {
+    if (changingRate) return;
+    try {
+      await display.query();
+    } catch (error) {
+      debugPrint('FOLIO display modes $error');
+      if (mounted) message(lang.menu.rateUnavailable);
+      return;
+    }
+    if (!mounted) return;
+    final rates = [0, ...display.modes.keys]..sort();
+    final picked = await showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: paper,
+      shape: const RoundedRectangleBorder(),
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+          children: [
+            txt('Refresh rate', 26),
+            gap(8),
+            for (final rate in rates) ...[
+              line(),
+              tap(
+                () => Navigator.pop(context, rate),
+                SizedBox(
+                  height: 52,
+                  child: row([
+                    txt(rate == 0 ? 'Auto' : '$rate Hz', 18),
+                    if (display.hz == rate)
+                      const Icon(Icons.check, color: rose),
+                  ]),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+    if (mounted && picked != null) await selectRate(picked);
+  }
+
   String _withValue(String? note, String value) =>
       note == null ? value : '$note · $value';
 
@@ -255,6 +298,14 @@ extension Edition on _HomeState {
                 ]),
                 group('Motion', lang.notes?.motionHint, [
                   setting(
+                    'Refresh rate',
+                    lang.notes?.rateHint,
+                    action(
+                      display.hz == 0 ? 'Auto  ⌄' : '${display.hz} Hz  ⌄',
+                      chooseRefreshRate,
+                    ),
+                  ),
+                  setting(
                     'Navigation speed',
                     _withValue(
                       lang.notes?.navigationHint,
@@ -420,6 +471,7 @@ extension Edition on _HomeState {
                   edgePixels = null;
                   loopGroups = false;
                   m.speed = 1.25;
+                  if (display.hz != 0) unawaited(selectRate(0));
                   directSwitch = true;
                   swapGestures = false;
                   cardOrder = [...Today.options];

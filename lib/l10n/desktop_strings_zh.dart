@@ -282,6 +282,12 @@ class DesktopStringsZh extends DesktopStrings {
   String get motionHint => '导航与动画';
 
   @override
+  String get rateHint => '桌面首选刷新率 · 高频更耗电';
+
+  @override
+  String get rateUnavailable => '当前无法使用该刷新率，请回到桌面后重试。';
+
+  @override
   String get moveDown => '下移';
 
   @override

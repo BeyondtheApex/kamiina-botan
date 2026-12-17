@@ -90,6 +90,8 @@
   "mediaUnavailable": "当前媒体应用无法打开",
   "menusHint": "长按菜单与编辑抽屉",
   "motionHint": "导航与动画",
+  "rateHint": "桌面首选刷新率 · 高频更耗电",
+  "rateUnavailable": "当前无法使用该刷新率，请回到桌面后重试。",
   "moveDown": "下移",
   "moveUp": "上移",
   "music": "音乐",

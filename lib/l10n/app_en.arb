@@ -97,6 +97,8 @@
   "mediaUnavailable": "Media app unavailable",
   "menusHint": "Actions and editors",
   "motionHint": "Navigation and animations",
+  "rateHint": "Higher rates use more power",
+  "rateUnavailable": "Display mode unavailable. Try again on the home screen.",
   "moveDown": "Move down",
   "moveUp": "Move up",
   "music": "Music",

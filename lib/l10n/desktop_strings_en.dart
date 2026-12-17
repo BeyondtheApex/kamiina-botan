@@ -288,6 +288,13 @@ class DesktopStringsEn extends DesktopStrings {
   String get motionHint => 'Navigation and animations';
 
   @override
+  String get rateHint => 'Higher rates use more power';
+
+  @override
+  String get rateUnavailable =>
+      'Display mode unavailable. Try again on the home screen.';
+
+  @override
   String get moveDown => 'Move down';
 
   @override
