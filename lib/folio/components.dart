@@ -7,9 +7,19 @@ Widget txt(
   double size = 16,
   bool italic = false,
   Color color = ink,
-]) => Text(
-  // Keep the printed arrow in text presentation even on emoji-first systems.
-  s.replaceAll('↗', '↗\uFE0E'),
+]) => Text.rich(
+  // Draw the action marker independently of the platform's emoji fallback.
+  s.endsWith('↗')
+      ? TextSpan(
+          text: s.substring(0, s.length - 1),
+          children: [
+            WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: Icon(Icons.north_east, size: size * .9, color: color),
+            ),
+          ],
+        )
+      : TextSpan(text: s),
   locale: WidgetsBinding.instance.platformDispatcher.locale,
   maxLines: 1,
   overflow: TextOverflow.ellipsis,
