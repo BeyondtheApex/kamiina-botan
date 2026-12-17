@@ -106,22 +106,40 @@ class River extends StatelessWidget {
   final Motion motion;
   final bool detail;
   @override
-  Widget build(BuildContext context) =>
-      CharacterSlide(motion, (botan) => _Scene(motion, detail, botan));
+  Widget build(BuildContext context) {
+    final slide = CharacterSlide(
+      motion,
+      (botan) => _Scene(motion, detail, botan),
+      viewportPixels: detail ? null : View.of(context).physicalSize.width,
+    );
+    // One opaque sheet spans the surface even between fractional slide frames.
+    return detail ? slide : ColoredBox(color: paper, child: slide);
+  }
 }
 
 /// Both layers translate by the same fraction of their own viewport.
 /// Keep the outgoing layer mounted through reversals, including the last frame.
 class CharacterSlide extends StatelessWidget {
-  const CharacterSlide(this.motion, this.scene, {super.key});
+  const CharacterSlide(
+    this.motion,
+    this.scene, {
+    super.key,
+    this.viewportPixels,
+  });
   final Motion motion;
   final Widget Function(bool) scene;
+  final double? viewportPixels;
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: motion,
     builder: (context, _) {
-      final offset = motion.characterProgress;
+      final progress = motion.characterProgress;
+      final width = viewportPixels;
+      // Quantize the shared boundary once, never the two page edges separately.
+      final offset = width != null && width > 0
+          ? (progress * width).round() / width
+          : progress;
       Widget layer(bool current) {
         final botan = current ? motion.botan : !motion.botan;
         return Offstage(
@@ -267,10 +285,7 @@ class _PaintRiver extends CustomPainter {
     final f = Framing(m);
     if (size.isEmpty) return;
 
-    if (!detail) {
-      canvas.drawRect(Offset.zero & size, Paint()..color = paper);
-      if (f.fade == 1 || f.aperture.isEmpty) return;
-    }
+    if (!detail && (f.fade == 1 || f.aperture.isEmpty)) return;
     canvas.save();
     if (!detail) {
       canvas.scale(size.width / 400, size.height / pageHeight);
