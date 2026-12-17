@@ -129,7 +129,9 @@ class CharacterSlide extends StatelessWidget {
           offstage: !current && offset == 0,
           child: FractionalTranslation(
             translation: Offset((current ? 0.0 : 1.0) - offset, 0),
-            child: RepaintBoundary(child: scene(botan)),
+            // Each scene has its own overscan for parallax. Clip it before
+            // sliding so the incoming artwork cannot cover its neighbour.
+            child: ClipRect(child: RepaintBoundary(child: scene(botan))),
           ),
         );
       }

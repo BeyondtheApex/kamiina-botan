@@ -717,8 +717,9 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
                                           go(PageId.search);
                                         }
                                       },
-                                      ClipRect(
-                                        child: AnimatedBuilder(
+                                      CharacterSlide(
+                                        m,
+                                        (botan) => AnimatedBuilder(
                                           animation: m.tilt,
                                           builder: (context, child) =>
                                               Transform.translate(
@@ -730,14 +731,11 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
                                               ),
                                           child: Transform.scale(
                                             scale: 1.14,
-                                            child: CharacterSlide(
-                                              m,
-                                              (botan) => Image.asset(
-                                                botan
-                                                    ? 'assets/folio/botan-leaf.jpg'
-                                                    : 'assets/folio/leaf.jpg',
-                                                fit: BoxFit.cover,
-                                              ),
+                                            child: Image.asset(
+                                              botan
+                                                  ? 'assets/folio/botan-leaf.jpg'
+                                                  : 'assets/folio/leaf.jpg',
+                                              fit: BoxFit.cover,
                                             ),
                                           ),
                                         ),
@@ -762,7 +760,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
                                       } else {
                                         go(PageId.today);
                                       }
-                                    }, ClipRect(child: River(m, detail: true))),
+                                    }, River(m, detail: true)),
                                   ),
                                 ),
                               ),
