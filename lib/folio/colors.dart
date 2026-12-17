@@ -3,8 +3,17 @@ part of 'home.dart';
 String _hex(int argb) => argb.toRadixString(16).substring(2).toUpperCase();
 
 extension EditionColors on _HomeState {
+  static const styles = {
+    WallpaperThemeStyle.tonalSpot: 'Tonal Spot',
+    WallpaperThemeStyle.spritz: 'Spritz',
+    WallpaperThemeStyle.vibrant: 'Vibrant',
+    WallpaperThemeStyle.expressive: 'Expressive',
+    WallpaperThemeStyle.rainbow: 'Rainbow',
+    WallpaperThemeStyle.fruitSalad: 'Fruit Salad',
+  };
+
   Future<void> applyColors({bool manual = false}) async {
-    palette.applied = palette.colors[m.botan]!;
+    palette.applied = (color: palette.colors[m.botan]!, style: palette.style);
     if (manual) unawaited(save());
     var sent = false;
     try {
@@ -69,6 +78,25 @@ extension EditionColors on _HomeState {
     return group('Colors', lang.notes?.colorsHint, [
       setting('Ibuki', null, swatch(false, 'Ibuki')),
       setting('Botan', null, swatch(true, 'Botan')),
+      setting(
+        'Theme style',
+        lang.notes?.styleHint,
+        PopupMenuButton<WallpaperThemeStyle>(
+          onSelected: (style) => change(() => palette.style = style),
+          itemBuilder: (_) => [
+            for (final entry in styles.entries)
+              CheckedPopupMenuItem(
+                value: entry.key,
+                checked: entry.key == palette.style,
+                child: Text(entry.value),
+              ),
+          ],
+          child: SizedBox(
+            height: 46,
+            child: Center(child: txt('${styles[palette.style]}  ⌄', 16, true)),
+          ),
+        ),
+      ),
       line(),
       Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),

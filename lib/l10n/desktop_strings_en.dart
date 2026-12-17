@@ -77,6 +77,9 @@ class DesktopStringsEn extends DesktopStrings {
   String get colorsHint => 'Tap a swatch to edit the system theme color';
 
   @override
+  String get styleHint => 'Shared by both characters';
+
+  @override
   String get syncColorsHint => 'Frequent switching may affect performance.';
 
   @override
@@ -91,7 +94,7 @@ class DesktopStringsEn extends DesktopStrings {
   String get colorDefault => 'Reset color';
 
   @override
-  String get invalidColor => 'Enter six hex digits, e.g. 4D9FA5';
+  String get invalidColor => 'Enter six hex digits, e.g. E5D8C9';
 
   @override
   String get city => 'City';

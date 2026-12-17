@@ -116,10 +116,10 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   bool _receivedColor = false;
-  Future<void> _reportColor(int color) async {
+  Future<void> _reportColor(ThemeChoice choice) async {
     if (_dead) return;
     try {
-      await LiveWallpaper.color(color);
+      await LiveWallpaper.color(choice.color, style: choice.style);
     } catch (e) {
       debugPrint('FOLIO palette $e');
     }

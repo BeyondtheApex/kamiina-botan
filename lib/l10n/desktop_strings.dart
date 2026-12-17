@@ -230,6 +230,12 @@ abstract class DesktopStrings {
   /// **'Tap a swatch to edit the system theme color'**
   String get colorsHint;
 
+  /// No description provided for @styleHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared by both characters'**
+  String get styleHint;
+
   /// No description provided for @syncColorsHint.
   ///
   /// In en, this message translates to:
@@ -257,7 +263,7 @@ abstract class DesktopStrings {
   /// No description provided for @invalidColor.
   ///
   /// In en, this message translates to:
-  /// **'Enter six hex digits, e.g. 4D9FA5'**
+  /// **'Enter six hex digits, e.g. E5D8C9'**
   String get invalidColor;
 
   /// No description provided for @city.

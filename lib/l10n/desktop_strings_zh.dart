@@ -76,6 +76,9 @@ class DesktopStringsZh extends DesktopStrings {
   String get colorsHint => '点按色块编辑角色的系统主题色';
 
   @override
+  String get styleHint => '两位角色共用';
+
+  @override
   String get syncColorsHint => '频繁切换角色可能影响系统性能。';
 
   @override
@@ -88,7 +91,7 @@ class DesktopStringsZh extends DesktopStrings {
   String get colorDefault => '恢复默认色';
 
   @override
-  String get invalidColor => '请输入六位十六进制色值，例如 4D9FA5';
+  String get invalidColor => '请输入六位十六进制色值，例如 E5D8C9';
 
   @override
   String get city => '城市';
