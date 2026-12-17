@@ -8,7 +8,9 @@ Widget txt(
   bool italic = false,
   Color color = ink,
 ]) => Text(
-  s,
+  // Keep the printed arrow in text presentation even on emoji-first systems.
+  s.replaceAll('↗', '↗\uFE0E'),
+  locale: WidgetsBinding.instance.platformDispatcher.locale,
   maxLines: 1,
   overflow: TextOverflow.ellipsis,
   style: TextStyle(

@@ -70,6 +70,7 @@ extension Pages on _HomeState {
                         ),
                     ],
                   ),
+                  locale: WidgetsBinding.instance.platformDispatcher.locale,
                   style: const TextStyle(
                     fontFamily: 'serif',
                     fontSize: 99,
