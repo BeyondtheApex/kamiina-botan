@@ -103,12 +103,59 @@ class Framing {
   }
 }
 
-class River extends StatefulWidget {
+class River extends StatelessWidget {
   const River(this.motion, {super.key, this.detail = false});
   final Motion motion;
   final bool detail;
   @override
-  State<River> createState() => _RiverState();
+  Widget build(BuildContext context) =>
+      CharacterSlide(motion, (botan) => _Scene(motion, detail, botan));
+}
+
+/// Both layers translate by the same fraction of their own viewport.
+/// Keep the outgoing layer mounted through reversals, including the last frame.
+class CharacterSlide extends StatelessWidget {
+  const CharacterSlide(this.motion, this.scene, {super.key});
+  final Motion motion;
+  final Widget Function(bool) scene;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: motion,
+    builder: (context, _) {
+      final offset = motion.characterProgress;
+      Widget layer(bool current) {
+        final botan = current ? motion.botan : !motion.botan;
+        return Offstage(
+          key: ValueKey(botan),
+          offstage: !current && offset == 0,
+          child: FractionalTranslation(
+            translation: Offset((current ? 0.0 : 1.0) - offset, 0),
+            child: RepaintBoundary(child: scene(botan)),
+          ),
+        );
+      }
+
+      return ClipRect(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            layer(true),
+            if (motion.swipeCharacter || motion.changingCharacter) layer(false),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+class _Scene extends StatefulWidget {
+  const _Scene(this.motion, this.detail, this.botan);
+  final Motion motion;
+  final bool detail;
+  final bool botan;
+  @override
+  State<_Scene> createState() => _RiverState();
 }
 
 class _Lighting {
@@ -134,33 +181,23 @@ class _Lighting {
   }
 }
 
-class _RiverState extends State<River> {
+class _RiverState extends State<_Scene> {
   final lighting = _Lighting();
   Map<int, ui.Image> images = {};
-  bool? requested;
-  int generation = 0;
-  bool botan = false;
   @override
   void initState() {
     super.initState();
-    widget.motion.addListener(sync);
-    sync();
+    load(widget.botan);
   }
 
-  void sync() {
-    if (requested == widget.motion.botan) return;
-    requested = widget.motion.botan;
-    load(requested!, ++generation);
-  }
-
-  Future<void> load(bool next, int ticket) async {
+  Future<void> load(bool next) async {
     final fresh = <int, ui.Image>{};
     final ids = widget.detail
         ? (next ? [0, 1, 2, 5] : [0, 3])
         : [0, 1, 2, 3, 4, 5];
     try {
       for (final i in ids) {
-        if (!mounted || generation != ticket) return;
+        if (!mounted) return;
         final path = 'assets/folio/${next ? "botan" : "ibuki"}-$i.webp';
         final bytes = await rootBundle.load(path);
         final codec = await ui.instantiateImageCodec(
@@ -173,17 +210,11 @@ class _RiverState extends State<River> {
           codec.dispose();
         }
       }
-      if (!mounted || generation != ticket) return;
-      final old = images;
-      lighting.dispose();
-      setState(() {
-        images = fresh;
-        botan = next;
-      });
-      for (final im in old.values) {
-        im.dispose();
-      }
-      if (!widget.detail && widget.motion.wallpaper) {
+      if (!mounted) return;
+      setState(() => images = fresh);
+      if (!widget.detail &&
+          widget.motion.wallpaper &&
+          widget.botan == widget.motion.botan) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) widget.motion.markPainted();
         });
@@ -199,7 +230,6 @@ class _RiverState extends State<River> {
 
   @override
   void dispose() {
-    widget.motion.removeListener(sync);
     lighting.dispose();
     for (final im in images.values) {
       im.dispose();
@@ -215,7 +245,7 @@ class _RiverState extends State<River> {
         widget.detail,
         images,
         lighting,
-        botan,
+        widget.botan,
       ),
       size: Size.infinite,
     ),

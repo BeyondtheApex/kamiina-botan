@@ -218,6 +218,12 @@ abstract class DesktopStrings {
   /// **'Leaf cover'**
   String get canopyHint;
 
+  /// No description provided for @characterSwipeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Swipe left for character · down for search'**
+  String get characterSwipeHint;
+
   /// No description provided for @city.
   ///
   /// In en, this message translates to:

@@ -71,6 +71,9 @@ class DesktopStringsEn extends DesktopStrings {
   String get canopyHint => 'Leaf cover';
 
   @override
+  String get characterSwipeHint => 'Swipe left for character · down for search';
+
+  @override
   String get city => 'City';
 
   @override

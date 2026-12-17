@@ -48,83 +48,65 @@ extension Edition on _HomeState {
   Widget group(String title, String? sub, List<Widget> items) {
     final open = expandedGroup == title;
     const duration = Duration(milliseconds: 220);
-    return Builder(
-      builder: (groupContext) => Column(
-        children: [
-          line(),
-          Semantics(
-            header: true,
-            button: true,
-            expanded: open,
-            child: tap(
-              () => updateView(() => expandedGroup = open ? null : title),
-              AnimatedContainer(
-                duration: duration,
-                decoration: BoxDecoration(
-                  color: open
-                      ? const Color(0xffe9f0ed)
-                      : const Color(0xfff6f7f2),
-                  border: Border(
-                    left: BorderSide(
-                      color: open ? rose : const Color(0xffc9d2ce),
-                      width: 2,
-                    ),
+    return Column(
+      children: [
+        line(),
+        Semantics(
+          header: true,
+          button: true,
+          expanded: open,
+          child: tap(
+            () => updateView(() => expandedGroup = open ? null : title),
+            AnimatedContainer(
+              duration: duration,
+              decoration: BoxDecoration(
+                color: open ? const Color(0xffe9f0ed) : const Color(0xfff6f7f2),
+                border: Border(
+                  left: BorderSide(
+                    color: open ? rose : const Color(0xffc9d2ce),
+                    width: 2,
                   ),
                 ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 12,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          txt(title, 22),
-                          if (sub != null)
-                            txt(sub, 12, false, const Color(0xff637a7a)),
-                        ],
-                      ),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        txt(title, 22),
+                        if (sub != null)
+                          txt(sub, 12, false, const Color(0xff637a7a)),
+                      ],
                     ),
-                    AnimatedRotation(
-                      turns: open ? 0.5 : 0,
-                      duration: duration,
-                      child: Icon(
-                        Icons.keyboard_arrow_down,
-                        color: open ? rose : riverTeal,
-                        size: 21,
-                      ),
+                  ),
+                  AnimatedRotation(
+                    turns: open ? 0.5 : 0,
+                    duration: duration,
+                    child: Icon(
+                      Icons.keyboard_arrow_down,
+                      color: open ? rose : riverTeal,
+                      size: 21,
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
-          AnimatedSize(
-            duration: duration,
-            curve: Curves.easeOutCubic,
-            alignment: Alignment.topCenter,
-            onEnd: () {
-              if (groupContext.mounted && expandedGroup == title) {
-                Scrollable.ensureVisible(
-                  groupContext,
-                  duration: const Duration(milliseconds: 160),
-                  curve: Curves.easeOut,
-                  alignmentPolicy:
-                      ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-                );
-              }
-            },
-            child: open
-                ? Padding(
-                    padding: const EdgeInsets.only(left: 16, bottom: 6),
-                    child: Column(children: items),
-                  )
-                : const SizedBox(width: double.infinity),
-          ),
-        ],
-      ),
+        ),
+        AnimatedSize(
+          duration: duration,
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: open
+              ? Padding(
+                  padding: const EdgeInsets.only(left: 16, bottom: 6),
+                  child: Column(children: items),
+                )
+              : const SizedBox(width: double.infinity),
+        ),
+      ],
     );
   }
 
@@ -296,6 +278,14 @@ extension Edition on _HomeState {
                     action(
                       'Swap  ⇄',
                       () => change(() => swapGestures = !swapGestures),
+                    ),
+                  ),
+                  setting(
+                    'Swipe left to switch',
+                    lang.notes?.characterSwipeHint,
+                    check(
+                      m.swipeCharacter,
+                      (value) => m.swipeCharacter = value,
                     ),
                   ),
                   setting(

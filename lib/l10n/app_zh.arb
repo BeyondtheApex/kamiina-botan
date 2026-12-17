@@ -20,6 +20,7 @@
   "cancel": "取消",
   "cannotUninstall": "不可卸载",
   "canopyHint": "枝叶密度",
+  "characterSwipeHint": "左滑切换角色 · 下滑搜索",
   "city": "城市",
   "cityNotFound": "未找到城市，请尝试其他名称",
   "cityQueryShort": "请至少输入两个字",

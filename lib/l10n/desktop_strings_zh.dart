@@ -70,6 +70,9 @@ class DesktopStringsZh extends DesktopStrings {
   String get canopyHint => '枝叶密度';
 
   @override
+  String get characterSwipeHint => '左滑切换角色 · 下滑搜索';
+
+  @override
   String get city => '城市';
 
   @override

@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:launcher_sdk/launcher_sdk.dart';
 
-enum PageId { home, drawer, search, today, edition, switching }
+enum PageId { home, drawer, search, today, edition, switching, character }
 
 Offset interpolatePose(Offset from, Offset to, int elapsedUs, int spanUs) {
   if (spanUs <= 0 || elapsedUs >= spanUs) return to;
@@ -39,8 +39,24 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
   double amount = .82, sun = .22;
   double indexSplit = 0, searchSplit = 0;
   bool botan = false;
+  bool swipeCharacter = false;
+  bool get changingCharacter => page == PageId.character;
+  double get characterProgress =>
+      changingCharacter ? position.clamp(0.0, 1.0) : 0;
+  VoidCallback? onCharacterChanged;
+
+  void _finishCharacter(double goal) {
+    final changed = goal == 1;
+    if (changed) botan = !botan;
+    page = PageId.home;
+    start = target = position = 0;
+    duration = 0;
+    if (changed && !wallpaper) onCharacterChanged?.call();
+  }
+
   double canopy = .75;
   void restoreArtwork(Map data) {
+    swipeCharacter = data['swipeCharacter'] == true;
     botan = data['character'] == 'botan';
     final v = data['canopy'];
     canopy = v is num && v.isFinite ? v.toDouble().clamp(0, 1) : .75;
@@ -64,15 +80,15 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
   StreamSubscription<SensorSample>? sensor;
   final listeners = <StreamSubscription>[];
   static final _topic = LayerTopic<Float64List>(
-    'folio01b.state.v5',
+    'folio01b.state.v6',
     LayerCodec((s) => s, (v) => v as Float64List),
   );
   static final _ready = LayerTopic<bool>(
-    'folio01b.ready.v5',
+    'folio01b.ready.v6',
     LayerCodec((s) => s, (v) => v == true),
   );
   LayerBuffer? pipe;
-  final payload = Float64List(20);
+  final payload = Float64List(21);
   PageId page = PageId.home;
   double position = 0, start = 0, target = 0;
   int began = 0, duration = 0;
@@ -261,7 +277,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
       if (_dead) return;
       final shared = info['shared'] == true;
       final b = await LayerBuffer.open(
-        name: 'folio01b.camera.v5',
+        name: 'folio01b.camera.v6',
         writer: LayerRole.launcher,
         recordBytes: payload.lengthInBytes,
         transport: shared ? LayerTransport.shared : LayerTransport.binary,
@@ -348,6 +364,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
         a[15] > 100000 ||
         a[16].abs() > 1 ||
         a[17].abs() > 1 ||
+        (a[20] != 0 && a[20] != 1) ||
         (a[18] != 0 && a[18] != 1) ||
         a[19] < 0 ||
         a[19] > 1 ||
@@ -369,6 +386,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
         a[9] != sun ||
         a[16] != indexSplit ||
         a[17] != searchSplit ||
+        (a[20] == 1) != swipeCharacter ||
         (a[18] == 1) != botan ||
         a[19] != canopy ||
         near != a[10].toInt().isOdd ||
@@ -389,6 +407,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     sun = a[9];
     indexSplit = a[16];
     searchSplit = a[17];
+    swipeCharacter = a[20] == 1;
     botan = a[18] == 1;
     canopy = a[19];
     near = a[10].toInt().isOdd;
@@ -421,6 +440,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
       searchSplit,
       botan ? 1.0 : 0.0,
       canopy,
+      swipeCharacter ? 1.0 : 0.0,
     ]);
     if (b != null && b.state == LayerConnection.online) {
       if (b.write(payload) > 0) return;
@@ -443,7 +463,9 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
       if (t >= 1) {
         duration = 0;
         position = target;
-        if (page == PageId.switching) {
+        if (changingCharacter) {
+          _finishCharacter(target);
+        } else if (page == PageId.switching) {
           page = target == 1 ? PageId.search : PageId.drawer;
           position = 1;
         } else if (position == 0) {
@@ -485,6 +507,12 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
                 speed)
             .round();
     if ((value - position).abs() < .001) {
+      if (changingCharacter) {
+        tick.stop();
+        _finishCharacter(value);
+        refresh();
+        return;
+      }
       jump(value == 0 ? PageId.home : page, value);
       return;
     }
@@ -494,6 +522,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
 
   void _setVisible(bool v) {
     if (_dead || visible == v) return;
+    if (!v && !wallpaper && changingCharacter && !running) settle(0);
     visible = v;
     if (v) {
       _sense();

@@ -20,6 +20,7 @@
   "cancel": "Cancel",
   "cannotUninstall": "Unavailable",
   "canopyHint": "Leaf cover",
+  "characterSwipeHint": "Swipe left for character · down for search",
   "city": "City",
   "cityNotFound": "No match. Try another name.",
   "cityQueryShort": "Enter at least two characters",

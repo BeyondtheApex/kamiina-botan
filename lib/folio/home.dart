@@ -134,12 +134,17 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
   double drag = 0, base = 0, unit = 1;
   PageId? dragging;
   bool reverse = false;
-  double get p => m.page == PageId.switching ? 1 : m.position.clamp(0, 1);
+  double get p => m.changingCharacter
+      ? 0
+      : m.page == PageId.switching
+      ? 1
+      : m.position.clamp(0, 1);
   double get inset => MediaQuery.viewPaddingOf(context).top * unit;
   double get bottom => MediaQuery.viewPaddingOf(context).bottom * unit;
   @override
   void initState() {
     super.initState();
+    m.onCharacterChanged = () => unawaited(save());
     m.addListener(land);
     if (LauncherHost.available) {
       LauncherHost.listenToDesktop(onHome: home, onConfiguration: load);
@@ -152,7 +157,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
 
   void land() {
     if (m.running || dragging != null) return;
-    if (next != null && m.position == 0) {
+    if (next != null && m.position == 0 && !m.changingCharacter) {
       final target = next!;
       next = null;
       go(target);
@@ -272,6 +277,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
           ...lang.encode(),
           'indexSensitivity': indexSensitivity,
           'sun': m.sun,
+          'swipeCharacter': m.swipeCharacter,
           'character': m.botan ? 'botan' : 'ibuki',
           'canopy': m.canopy,
         }),
@@ -291,6 +297,12 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
   void home() {
     if (m.page == PageId.home && !m.running && m.position == 0 && next == null)
       return;
+    if (m.changingCharacter) {
+      dragging = null;
+      next = null;
+      m.settle(m.running ? m.target : 0);
+      return;
+    }
     if (m.page == PageId.switching) {
       m.page = m.position < .5 ? PageId.drawer : PageId.search;
       m.position = 1;
@@ -303,6 +315,12 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
   }
 
   void go(PageId target) {
+    if (m.changingCharacter) {
+      next = target;
+      dragging = null;
+      m.settle(m.running ? m.target : m.position.roundToDouble());
+      return;
+    }
     if (directSwitch &&
         m.position == 1 &&
         ((m.page == PageId.drawer && target == PageId.search) ||
@@ -364,7 +382,21 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
               start.dx >= media.size.width - bounds.right) {
       return;
     }
+    if (m.changingCharacter && !vertical) {
+      next = null;
+      dragging = PageId.character;
+      base = m.position;
+      reverse = false;
+      drag = 0;
+      m.jump(PageId.character, base);
+      return;
+    }
     final f = Framing(m);
+    if (m.changingCharacter) {
+      final goal = m.running ? m.target : m.position.roundToDouble();
+      m.settle(goal);
+      return;
+    }
     if (m.position > 0) {
       if (m.page == PageId.drawer && vertical) {
         final edge = edgeWidth * 400 / screenPixels;
@@ -397,7 +429,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
         if (Framing(m).main.contains(origin)) {
           dragging = PageId.home;
         } else if (y < 320) {
-          dragging = PageId.search;
+          dragging = m.swipeCharacter ? PageId.character : PageId.search;
         } else {
           dragging = null;
         }
@@ -409,6 +441,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
   }
 
   double span(PageId a) => switch (a) {
+    PageId.character => 400,
     PageId.drawer => Framing(m).drawerWidth,
     PageId.search => 165,
     PageId.today => 280,
@@ -441,7 +474,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
             : PageId.today;
       } else {
         dragging = drag < 0
-            ? PageId.search
+            ? (m.swipeCharacter ? PageId.character : PageId.search)
             : swapGestures
             ? PageId.today
             : PageId.drawer;
@@ -451,6 +484,10 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
     if (a == PageId.search && base == 0) {
       fromIndex = false;
       if (input.text.isNotEmpty) input.clear();
+    }
+    if (a == PageId.character) {
+      m.jump(a, (base - drag / span(a)).clamp(0.0, 1.0));
+      return;
     }
     if (_closeToday) {
       m.jump(a, base * (1 + drag / span(a)).clamp(0.0, 1.0));
@@ -472,6 +509,16 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
     if (a == null) return;
     final speed = ((details?.primaryVelocity ?? 0) * sign(a) / span(a) * .13)
         .clamp(-.43, .43);
+    if (a == PageId.character) {
+      final fast = (details?.primaryVelocity ?? 0).abs() > 680;
+      final goal = details == null
+          ? 0.0
+          : fast
+          ? (speed > 0 ? 1.0 : 0.0)
+          : (m.position + speed).roundToDouble().clamp(0.0, 1.0);
+      m.settle(goal);
+      return;
+    }
     if (closeToday) {
       m.settle(
         details != null && m.position / base + speed < .5
@@ -647,11 +694,14 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
                                               ),
                                           child: Transform.scale(
                                             scale: 1.14,
-                                            child: Image.asset(
-                                              m.botan
-                                                  ? 'assets/folio/botan-leaf.jpg'
-                                                  : 'assets/folio/leaf.jpg',
-                                              fit: BoxFit.cover,
+                                            child: CharacterSlide(
+                                              m,
+                                              (botan) => Image.asset(
+                                                botan
+                                                    ? 'assets/folio/botan-leaf.jpg'
+                                                    : 'assets/folio/leaf.jpg',
+                                                fit: BoxFit.cover,
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -693,7 +743,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
                                     }
                                   }, const SizedBox.expand()),
                                 ),
-                              if (m.page != PageId.home)
+                              if (m.page != PageId.home && !m.changingCharacter)
                                 overlay(f, mq.viewInsets.bottom * unit),
                             ],
                           ),
