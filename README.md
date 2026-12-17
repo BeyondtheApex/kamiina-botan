@@ -1,0 +1,12 @@
+# Folio 01B
+
+这是本地私有主题仓库。主题图像含商业动画素材，工作记录含设备截图与日志。发布前请单独核对授权与隐私。
+
+- `lib/`、`assets/`、`launcher.json`、`l10n.yaml`、`pubspec.yaml` 和锁文件构成默认 Flutter 桌面和动态壁纸。
+- `android-res/` 提供 Android 系统选择器使用的预览图。
+- `work/` 保留原工作目录、分层、提示词、脚本和实机记录。旧脚本中的外部路径按制作时的环境保留。
+- `skills/launcher-art-direction/` 存放设计技能和分层参考。
+
+通过宿主的 `default-project` 子模块构建。宿主提供 `packages/launcher_sdk`。在宿主根目录运行 `python tools/prepare_theme.py` 后再使用 Flutter。单独开发时可以在此仓库根目录创建忽略的 `pubspec_overrides.yaml`，在 `dependency_overrides` 下将 `launcher_sdk.path` 指向本机宿主的 SDK 目录。
+
+Notes 和 Menus 分别控制注释和菜单。新增语言时参照 `lib/l10n/app_en.arb` 新增 ARB，填写 `@@locale` 和 `languageName`，再运行 `flutter gen-l10n`。

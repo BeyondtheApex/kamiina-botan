@@ -1,0 +1,22 @@
+{
+  "formatVersion": 1,
+  "name": "默认竖屏桌面",
+  "entry": "lib/main.dart",
+  "targets": {"launcher": "main", "wallpaper": "wallpaperMain"},
+  "hostApi": 1,
+  "capabilities": ["apps.list", "apps.profiles", "apps.watch", "apps.icon", "apps.launch", "apps.setNames", "apps.details", "apps.requestUninstall", "manager.open",
+    "battery.watch", "media.watch", "media.artwork", "media.control", "media.openSettings", "wallpaper.openLive",
+    "haptics.feedback",
+    "fonts.list", "fonts.read", "icons.listPacks", "icons.resolve", "icons.layers", "icons.revisions", "iconSets.list", "iconSets.entries", "iconSets.get", "iconSets.put", "iconSets.remove", "iconSets.sources", "iconSets.setFallback", "iconSets.copy", "iconSets.move",
+    "shortcuts.list", "shortcuts.launch", "shortcuts.watch", "shortcuts.handlePin", "shortcuts.placements",
+    "shortcuts.placementIcon", "shortcuts.openPlacement", "shortcuts.removePlacement", "config.get", "config.set", "wallpaper.get", "sensors.subscribe",
+    "calendar.listCalendars", "calendar.readEvents", "calendar.watch", "contacts.pick", "contacts.describeSelected", "contacts.openSelected",
+    "storage.watch", "storage.read", "storage.writeBatch", "storage.delete",
+    "widgets.providers", "widgets.list", "widgets.watch", "widgets.bind", "widgets.configure", "widgets.attachView",
+    "widgets.release", "widgets.move", "widgets.resize",
+    "agent.openPanel", "agent.start", "agent.send", "agent.events", "agent.cancel", "agent.history", "ai.profiles",
+    "files.list", "files.search", "files.read", "files.applyPatch", "files.diff", "changes.checkpoint",
+    "changes.list", "changes.restore", "preview.list", "preview.display", "preview.current", "preview.reload", "preview.capture", "diagnostics.read",
+    "build.start", "build.status", "build.events", "build.cancel", "runtime.current", "runtime.lifecycle",
+    "preview.start", "preview.restart", "preview.stop", "runtime.activate", "runtime.rollback"]
+}

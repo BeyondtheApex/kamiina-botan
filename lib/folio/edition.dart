@@ -1,0 +1,454 @@
+part of 'home.dart';
+
+extension Edition on _HomeState {
+  String _withValue(String? note, String value) =>
+      note == null ? value : '$note · $value';
+
+  Widget setting(String label, String? sub, Widget trailing) => Column(
+    children: [
+      line(),
+      SizedBox(
+        height: 58,
+        child: row([
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                txt(label, 18),
+                if (sub != null) txt(sub, 11, false, const Color(0xff697e81)),
+              ],
+            ),
+          ),
+          trailing,
+        ]),
+      ),
+    ],
+  );
+  Widget check(bool value, ValueChanged<bool> fn) => Checkbox(
+    value: value,
+    onChanged: (v) => change(() => fn(v ?? false)),
+    shape: const RoundedRectangleBorder(),
+    side: const BorderSide(width: 1, color: ink),
+    activeColor: ink,
+    checkColor: paper,
+  );
+  Widget slider(double value, ValueChanged<double> fn) => SizedBox(
+    width: 145,
+    child: Slider(
+      value: value,
+      activeColor: ink,
+      onChanged: (v) {
+        fn(v);
+        m.refresh();
+      },
+      onChangeEnd: (_) => save(),
+    ),
+  );
+  Widget group(String title, String? sub, List<Widget> items) {
+    final open = expandedGroup == title;
+    const duration = Duration(milliseconds: 220);
+    return Builder(
+      builder: (groupContext) => Column(
+        children: [
+          line(),
+          Semantics(
+            header: true,
+            button: true,
+            expanded: open,
+            child: tap(
+              () => updateView(() => expandedGroup = open ? null : title),
+              AnimatedContainer(
+                duration: duration,
+                decoration: BoxDecoration(
+                  color: open
+                      ? const Color(0xffe9f0ed)
+                      : const Color(0xfff6f7f2),
+                  border: Border(
+                    left: BorderSide(
+                      color: open ? rose : const Color(0xffc9d2ce),
+                      width: 2,
+                    ),
+                  ),
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 12,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          txt(title, 22),
+                          if (sub != null)
+                            txt(sub, 12, false, const Color(0xff637a7a)),
+                        ],
+                      ),
+                    ),
+                    AnimatedRotation(
+                      turns: open ? 0.5 : 0,
+                      duration: duration,
+                      child: Icon(
+                        Icons.keyboard_arrow_down,
+                        color: open ? rose : riverTeal,
+                        size: 21,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          AnimatedSize(
+            duration: duration,
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            onEnd: () {
+              if (groupContext.mounted && expandedGroup == title) {
+                Scrollable.ensureVisible(
+                  groupContext,
+                  duration: const Duration(milliseconds: 160),
+                  curve: Curves.easeOut,
+                  alignmentPolicy:
+                      ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+                );
+              }
+            },
+            child: open
+                ? Padding(
+                    padding: const EdgeInsets.only(left: 16, bottom: 6),
+                    child: Column(children: items),
+                  )
+                : const SizedBox(width: double.infinity),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget widthSetting({required bool index}) {
+    final frame = Framing(m);
+    final percent = ((index ? frame.drawerWidth : frame.searchWidth) / 4)
+        .round();
+    final note = index
+        ? lang.notes?.indexWidthHint
+        : lang.notes?.searchWidthHint;
+    return setting(
+      index ? 'Index width' : 'Search width',
+      _withValue(note, '$percent%'),
+      SizedBox(
+        width: 145,
+        child: Slider(
+          value: index ? m.indexSplit : m.searchSplit,
+          min: -1,
+          max: 1,
+          divisions: 12,
+          activeColor: ink,
+          onChanged: (v) {
+            if (index) {
+              m.indexSplit = v;
+            } else {
+              m.searchSplit = v;
+            }
+            m.refresh();
+          },
+          onChangeEnd: (_) => save(),
+        ),
+      ),
+    );
+  }
+
+  Widget edition() {
+    final shortcuts = selected;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        gap(14),
+        cap('D'),
+        title('Edition', 43),
+        gap(15),
+        Expanded(
+          child: SingleChildScrollView(
+            child: Column(
+              children: [
+                group('Cover', lang.notes?.coverHint, [
+                  setting(
+                    'Character',
+                    m.botan ? lang.notes?.botanHint : lang.notes?.ibukiHint,
+                    _choices(
+                      const {false: 'Ibuki', true: 'Botan'},
+                      m.botan,
+                      (v) => m.botan = v,
+                    ),
+                  ),
+                  setting(
+                    'Clock',
+                    lang.notes?.timeFormatHint,
+                    action(
+                      h12 ? '12 hours  ⌄' : '24 hours  ⌄',
+                      () => change(() => h12 = !h12),
+                    ),
+                  ),
+                  setting(
+                    'Shortcuts layout',
+                    lang.notes?.shortcutLayoutHint,
+                    action(
+                      '${layout.label}  ⇄',
+                      () => change(() => layout = layout.next),
+                    ),
+                  ),
+                  setting(
+                    'Credits',
+                    lang.notes?.creditsHint,
+                    check(showCredit, (v) => showCredit = v),
+                  ),
+                  setting(
+                    'Cover text',
+                    lang.notes?.coverTextHint,
+                    action('Edit  ↗', editCopy),
+                  ),
+                  playerSetting(),
+                  favorites(shortcuts),
+                ]),
+                languageSettings(),
+                group('Directory', lang.notes?.directoryHint, [
+                  setting(
+                    'Index icons',
+                    lang.notes?.iconsHint,
+                    check(icons, (v) => icons = v),
+                  ),
+                  setting(
+                    'Index sensitivity',
+                    _withValue(
+                      lang.notes?.sensitivityHint,
+                      '${indexSensitivity.toStringAsFixed(2)}×',
+                    ),
+                    SizedBox(
+                      width: 145,
+                      child: Slider(
+                        min: .5,
+                        max: 2,
+                        divisions: 6,
+                        activeColor: ink,
+                        value: indexSensitivity,
+                        onChanged: (value) =>
+                            updateView(() => indexSensitivity = value),
+                        onChangeEnd: (_) => save(),
+                      ),
+                    ),
+                  ),
+                  setting(
+                    'Edge width',
+                    _withValue(lang.notes?.edgeWidthHint, '$edgeWidth px'),
+                    SizedBox(
+                      width: 145,
+                      child: Slider(
+                        value: edgeWidth.toDouble(),
+                        max: maxEdge.toDouble(),
+                        divisions: maxEdge,
+                        activeColor: ink,
+                        onChanged: (v) =>
+                            updateView(() => edgePixels = v.round()),
+                        onChangeEnd: (_) => save(),
+                      ),
+                    ),
+                  ),
+                  setting(
+                    'Loop groups',
+                    lang.notes?.loopHint,
+                    check(loopGroups, (v) => loopGroups = v),
+                  ),
+                  widthSetting(index: true),
+                  widthSetting(index: false),
+                  setting(
+                    'Folders',
+                    lang.notes?.foldersSettingsHint,
+                    action('Manage  ↗', manageLibrary),
+                  ),
+                ]),
+                group('Motion', lang.notes?.motionHint, [
+                  setting(
+                    'Navigation speed',
+                    _withValue(
+                      lang.notes?.navigationHint,
+                      '${m.speed.toStringAsFixed(2)}×',
+                    ),
+                    SizedBox(
+                      width: 145,
+                      child: Slider(
+                        min: .75,
+                        max: 2,
+                        divisions: 5,
+                        value: m.speed,
+                        activeColor: ink,
+                        onChanged: (v) => updateView(() => m.speed = v),
+                        onChangeEnd: (_) => save(),
+                      ),
+                    ),
+                  ),
+                  setting(
+                    'Home gestures',
+                    swapGestures
+                        ? lang.notes?.indexUpHint
+                        : lang.notes?.todayUpHint,
+                    action(
+                      'Swap  ⇄',
+                      () => change(() => swapGestures = !swapGestures),
+                    ),
+                  ),
+                  setting(
+                    'Direct switch',
+                    lang.notes?.switchHint,
+                    check(directSwitch, (v) => directSwitch = v),
+                  ),
+                ]),
+                group('Wallpaper', lang.notes?.wallpaperHint, [
+                  setting(
+                    'Live wallpaper',
+                    lang.notes?.liveWallpaperHint,
+                    action(
+                      'Preview  ↗',
+                      () => systemAction(LauncherHost.openLiveWallpaper),
+                    ),
+                  ),
+                  setting(
+                    'Parallax',
+                    lang.notes?.parallaxHint,
+                    slider(m.amount, (v) => m.amount = v),
+                  ),
+                  setting(
+                    'Sensor rate  /  Hz',
+                    lang.notes?.samplingHint,
+                    SizedBox(
+                      width: 181,
+                      child: row([
+                        for (final hz in Motion.rates)
+                          Semantics(
+                            label: '$hz Hz',
+                            selected: m.sensorHz == hz,
+                            button: true,
+                            child: tap(
+                              () => change(() => m.sensorHz = hz),
+                              SizedBox(
+                                width: 35,
+                                height: 46,
+                                child: Center(
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      border: Border(
+                                        bottom: BorderSide(
+                                          color: m.sensorHz == hz
+                                              ? rose
+                                              : Colors.transparent,
+                                          width: 2,
+                                        ),
+                                      ),
+                                    ),
+                                    child: txt(
+                                      '$hz',
+                                      16,
+                                      false,
+                                      m.sensorHz == hz ? rose : ink,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ]),
+                    ),
+                  ),
+                  if (!m.botan) ...[
+                    setting(
+                      'Canopy density',
+                      _withValue(
+                        lang.notes?.canopyHint,
+                        '${(m.canopy * 100).round()}%',
+                      ),
+                      slider(m.canopy, (v) => m.canopy = v),
+                    ),
+                    setting(
+                      'Sunlight',
+                      lang.notes?.sunHint,
+                      slider((m.sun + 1) / 2, (v) => m.sun = v * 2 - 1),
+                    ),
+                    setting(
+                      'Cast shadows',
+                      lang.notes?.shadowsHint,
+                      check(m.shadows, (v) => m.shadows = v),
+                    ),
+                  ],
+                  setting(
+                    'Focus on blossoms',
+                    lang.notes?.focusHint,
+                    check(m.near, (v) => m.near = v),
+                  ),
+                ]),
+                group('Today', lang.notes?.todayHint, [
+                  setting(
+                    'Widget order',
+                    lang.notes?.widgetOrderHint,
+                    action('Manage  ↗', sortCards),
+                  ),
+                ]),
+              ],
+            ),
+          ),
+        ),
+        line(),
+        row([
+          Flexible(
+            flex: 16,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: action(
+                'Restore defaults',
+                () => change(() {
+                  lang.restore(const {});
+                  copy = _defaultCopy;
+                  layout = _ShortcutLayout.columns;
+                  showCredit = true;
+                  customPins = false;
+                  pins = [];
+                  h12 = false;
+                  icons = false;
+                  m.near = false;
+                  m.sun = .22;
+                  m.restoreArtwork(const {});
+                  m.shadows = true;
+                  m.amount = .82;
+                  m.sensorHz = Motion.defaultHz;
+                  indexSensitivity = 1;
+                  m.indexSplit = m.searchSplit = 0;
+                  edgePixels = null;
+                  loopGroups = false;
+                  m.speed = 1.25;
+                  directSwitch = true;
+                  swapGestures = false;
+                  cardOrder = [...Today.options];
+                  sections = Today.options.where((k) => k != 'Health').toList();
+                }),
+              ),
+            ),
+          ),
+          Flexible(
+            flex: 8,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: action('Manager', () => LauncherHost.openManager()),
+            ),
+          ),
+          Flexible(
+            flex: 7,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: action('Done ✓', home),
+            ),
+          ),
+        ]),
+      ],
+    );
+  }
+}

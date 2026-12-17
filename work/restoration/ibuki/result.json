@@ -1,0 +1,99 @@
+{
+  "id": "v1_ChZ0Vk1qYTZYUko4Q2ZyZmNQcDl2YU9BEhZ0Vk1qYTZYUko4Q2ZyZmNQcDl2YU9B",
+  "stage": "layers",
+  "hashes": [
+    "c6b90ee4c381048e34cf178e001878047dee2e6a8a06bd015e40a29e7d5159da",
+    "93fd57c9c68357bc398ff992b9423b194034f792913e399c6fa0853ebf855fca",
+    "20493418ed79d7692616f773cc2721fe0a58156e53f0e68bd935cf8855d5eef7",
+    "7d18472b5ba155e4f30bec23d17f87a696e031737677706d72b2efb3f4279455",
+    "595d2bfd90c13195656083f9ae4865f65fd43a7a62c8c4a8670a8e87a993803c",
+    "174d8eef1c3c0dec532b8c76801aafe7a7e3b7a8ef8c1e7555e2f685df23a7fd"
+  ],
+  "checks": [
+    [
+      [
+        4096,
+        4096
+      ],
+      [
+        255,
+        255
+      ]
+    ],
+    [
+      [
+        4096,
+        4096
+      ],
+      [
+        0,
+        255
+      ]
+    ],
+    [
+      [
+        4096,
+        4096
+      ],
+      [
+        0,
+        255
+      ]
+    ],
+    [
+      [
+        4096,
+        4096
+      ],
+      [
+        0,
+        255
+      ]
+    ],
+    [
+      [
+        4096,
+        4096
+      ],
+      [
+        0,
+        255
+      ]
+    ],
+    [
+      [
+        4096,
+        4096
+      ],
+      [
+        0,
+        255
+      ]
+    ]
+  ],
+  "usage": {
+    "total_tokens": 36935,
+    "total_input_tokens": 2855,
+    "input_tokens_by_modality": [
+      {
+        "modality": "text",
+        "tokens": 615
+      },
+      {
+        "modality": "image",
+        "tokens": 2240
+      }
+    ],
+    "total_cached_tokens": 0,
+    "total_output_tokens": 22680,
+    "output_tokens_by_modality": [
+      {
+        "modality": "image",
+        "tokens": 22680
+      }
+    ],
+    "total_tool_use_tokens": 0,
+    "total_thought_tokens": 11400,
+    "initial_input_tokens": 2855
+  }
+}

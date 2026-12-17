@@ -1,0 +1,10 @@
+.dart_tool/
+.flutter-plugins*
+build/
+__pycache__/
+*.pyc
+pubspec_overrides.yaml
+/packages/launcher_sdk
+.env
+*.jks
+*.keystore
