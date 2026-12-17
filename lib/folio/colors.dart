@@ -4,7 +4,7 @@ String _hex(int argb) => argb.toRadixString(16).substring(2).toUpperCase();
 
 extension EditionColors on _HomeState {
   Future<void> applyColors({bool manual = false}) async {
-    palette.applied = List.of(palette.colors[m.botan]!);
+    palette.applied = palette.colors[m.botan]!;
     if (manual) unawaited(save());
     var sent = false;
     try {
@@ -21,14 +21,11 @@ extension EditionColors on _HomeState {
 
   Widget colorSettings() {
     final menu = lang.menu;
-    final roles = [menu.colorPrimary, menu.colorSecondary, menu.colorTertiary];
-    Widget swatch(bool botan, String name, int index) {
-      final color = palette.colors[botan]![index];
-      final label = '$name · ${roles[index]}';
+    Widget swatch(bool botan, String name) {
+      final color = palette.colors[botan]!;
       return Semantics(
         button: true,
-        label: label,
-        value: '#${_hex(color)}',
+        label: name,
         child: tap(
           () async {
             final result = await showModalBottomSheet<int>(
@@ -38,24 +35,31 @@ extension EditionColors on _HomeState {
               shape: const RoundedRectangleBorder(),
               builder: (_) => _ColorEditor(
                 menu,
-                label,
+                name,
                 color,
-                (botan ? FolioPalette.botan : FolioPalette.ibuki)[index],
+                botan ? FolioPalette.botan : FolioPalette.ibuki,
               ),
             );
             if (mounted && result != null && result != color) {
-              change(() => palette.colors[botan]![index] = result);
+              change(() => palette.colors[botan] = result);
             }
           },
-          Container(
-            width: 51,
+          SizedBox(
             height: 48,
-            padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 8),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: Color(color),
-                border: Border.all(color: const Color(0x24153c4c)),
-              ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                txt('#${_hex(color)}', 15),
+                const SizedBox(width: 12),
+                Container(
+                  width: 60,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: Color(color),
+                    border: Border.all(color: const Color(0x24153c4c)),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -63,17 +67,8 @@ extension EditionColors on _HomeState {
     }
 
     return group('Colors', lang.notes?.colorsHint, [
-      for (final entry in const {false: 'Ibuki', true: 'Botan'}.entries)
-        setting(
-          entry.value,
-          null,
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var i = 0; i < 3; i++) swatch(entry.key, entry.value, i),
-            ],
-          ),
-        ),
+      setting('Ibuki', null, swatch(false, 'Ibuki')),
+      setting('Botan', null, swatch(true, 'Botan')),
       line(),
       Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),

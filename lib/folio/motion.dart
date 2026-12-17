@@ -115,11 +115,11 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     sensorHz = value is int && rates.contains(value) ? value : defaultHz;
   }
 
-  bool _receivedPalette = false;
-  Future<void> _reportPalette(List<int> colors) async {
-    if (_dead || colors.length != 3) return;
+  bool _receivedColor = false;
+  Future<void> _reportColor(int color) async {
+    if (_dead) return;
     try {
-      await LiveWallpaper.palette(colors[0], colors[1], colors[2]);
+      await LiveWallpaper.color(color);
     } catch (e) {
       debugPrint('FOLIO palette $e');
     }
@@ -147,7 +147,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
       debugPrint('FOLIO wallpaper preferences $e');
     } finally {
       // A live update can arrive while the stored profile is still loading.
-      if (!_receivedPalette) _reportPalette(FolioPalette.lastApplied(prefs));
+      if (!_receivedColor) _reportColor(FolioPalette.lastApplied(prefs));
     }
     if (!_dead) _sense();
   }
@@ -268,9 +268,9 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     );
     if (wallpaper) {
       listeners.add(
-        FolioPalette.topic.watch().listen((colors) {
-          _receivedPalette = true;
-          _reportPalette(colors);
+        FolioPalette.topic.watch().listen((color) {
+          _receivedColor = true;
+          _reportColor(color);
         }),
       );
       listeners.add(

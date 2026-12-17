@@ -73,7 +73,7 @@ class DesktopStringsZh extends DesktopStrings {
   String get characterSwipeHint => '左滑切换角色 · 下滑搜索';
 
   @override
-  String get colorsHint => '点按色块编辑 · 第一色为系统主题主色';
+  String get colorsHint => '点按色块编辑角色的系统主题色';
 
   @override
   String get syncColorsHint => '频繁切换角色可能影响系统性能。';
@@ -89,15 +89,6 @@ class DesktopStringsZh extends DesktopStrings {
 
   @override
   String get invalidColor => '请输入六位十六进制色值，例如 4D9FA5';
-
-  @override
-  String get colorPrimary => '主色';
-
-  @override
-  String get colorSecondary => '辅助色';
-
-  @override
-  String get colorTertiary => '第三色';
 
   @override
   String get city => '城市';
