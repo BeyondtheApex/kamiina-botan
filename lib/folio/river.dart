@@ -208,14 +208,23 @@ class _RiverState extends State<_Scene> {
     load(widget.botan);
   }
 
+  int _loadId = 0;
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    load(widget.botan);
+  }
+
   Future<void> load(bool next) async {
+    final request = ++_loadId;
     final fresh = <int, ui.Image>{};
     final ids = widget.detail
         ? (next ? [0, 1, 2, 5] : [0, 3])
         : [0, 1, 2, 3, 4, 5];
     try {
       for (final i in ids) {
-        if (!mounted) return;
+        if (!mounted || request != _loadId) return;
         final path = 'assets/folio/${next ? "botan" : "ibuki"}-$i.webp';
         final bytes = await rootBundle.load(path);
         final codec = await ui.instantiateImageCodec(
@@ -228,7 +237,11 @@ class _RiverState extends State<_Scene> {
           codec.dispose();
         }
       }
-      if (!mounted) return;
+      if (!mounted || request != _loadId) return;
+      lighting.dispose();
+      for (final image in images.values) {
+        image.dispose();
+      }
       setState(() => images = fresh);
       if (!widget.detail &&
           widget.motion.wallpaper &&

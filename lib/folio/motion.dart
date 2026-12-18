@@ -103,8 +103,16 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
   int sensorHz = defaultHz;
   int _boundHz = 0, _sampleNs = 0;
   bool _painted = false, _wasLinked = false;
-  bool get localRiver => !paired && (visible || !_wasLinked);
-  bool get _frozen => wallpaper && _wasLinked && !paired;
+  bool _previewBackground = false;
+  bool get localRiver =>
+      !_previewBackground && !paired && (visible || !_wasLinked);
+
+  void _setPreviewBackground(bool active) {
+    if (_dead || _previewBackground == active) return;
+    _previewBackground = active;
+    notifyListeners();
+  }
+
   Offset _from = Offset.zero, _to = Offset.zero;
   Offset? _pending;
   int _at = 0, _span = 0, _pendingAt = 0;
@@ -159,7 +167,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
 
   void _sense() {
     if (_dead || !LauncherHost.available) return;
-    if (!visible || amount <= 0 || (wallpaper && _wasLinked)) {
+    if (!visible || amount <= 0 || (wallpaper && paired)) {
       _pauseSensor();
       return;
     }
@@ -211,7 +219,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
   // Publish at most one segment per vsync. Intermediate frames only repaint
   // the images. Both surfaces sample the same line in CLOCK_BOOTTIME.
   void _frame() {
-    if (!visible || _frozen) return;
+    if (!visible) return;
     final pending = _pending;
     if (pending != null) {
       _pending = null;
@@ -251,8 +259,14 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     _wasLinked |= online;
     debugPrint('FOLIO paired=$online wallpaper=$wallpaper');
     if (wallpaper) {
-      _pauseSensor();
-      if (!online) tick.stop();
+      if (online) {
+        _pauseSensor();
+      } else {
+        // Keep the last pose while the local sensor establishes its baseline.
+        tick.stop();
+        duration = 0;
+        _sense();
+      }
     }
     notifyListeners();
   }
@@ -288,6 +302,13 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
       );
     } else {
       listeners.add(
+        LiveWallpaper.events.listen((event) {
+          if (event.method == 'previewBackground') {
+            _setPreviewBackground(event.arguments == true);
+          }
+        }),
+      );
+      listeners.add(
         _ready.watch().listen((ok) {
           _peer(ok);
           if (ok) _send(force: true);
@@ -297,6 +318,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final info = await LayerBuffer.capabilities();
       if (_dead) return;
+      if (!wallpaper) _setPreviewBackground(info['previewBackground'] == true);
       final shared = info['shared'] == true;
       final b = await LayerBuffer.open(
         name: 'folio01b.camera.v6',
@@ -392,8 +414,6 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
         a[19] > 1 ||
         (a[11] != 0 && a[11] != 1))
       return;
-    _wasLinked = true;
-    if (sensor != null) _pauseSensor();
     final waking = !paired;
     _peer(a[11] == 1);
     if (!paired) return;
@@ -478,7 +498,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _advance() {
-    if (!visible || _frozen) return;
+    if (!visible) return;
     if (running) {
       final t = ((now - began) / duration).clamp(0.0, 1.0), u = 1 - t;
       position = start + (target - start) * (1 - u * u * u * (1 + 1.5 * t));
