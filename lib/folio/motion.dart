@@ -6,9 +6,9 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:launcher_sdk/launcher_sdk.dart';
+import 'package:launcher_runtime/launcher_runtime.dart';
 
 import 'palette.dart';
-import 'wallpaper_readiness.dart';
 
 enum PageId { home, drawer, search, today, edition, switching, character }
 
@@ -21,9 +21,34 @@ Offset interpolatePose(Offset from, Offset to, int elapsedUs, int spanUs) {
 /// Both engines evaluate this curve in Android CLOCK_BOOTTIME. Only a drag
 /// needs a stream of positions. A release is one time-stamped segment.
 class Motion extends ChangeNotifier with WidgetsBindingObserver {
-  Motion(this.wallpaper, TickerProvider owner) {
+  Motion(
+    this.wallpaper,
+    TickerProvider owner, {
+    VoidCallback? onHome,
+    Future<void> Function()? onConfiguration,
+  }) {
     poseTick = owner.createTicker((_) => _frame());
     tick = owner.createTicker((_) => _advance());
+    session = wallpaper && LauncherHost.available
+        ? DesktopSession.wallpaper(
+            gate: _readiness,
+            surfaces: LiveWallpaper.events
+                .where((event) => event.method == 'state')
+                .map((event) => event.arguments),
+            current: LiveWallpaper.current,
+            onError: (error) => debugPrint('FOLIO wallpaper state $error'),
+            onVisibility: _setVisible,
+            onSurface: _surfaceChanged,
+          )
+        : DesktopSession(onVisibility: _setVisible);
+    if (!wallpaper && LauncherHost.available) {
+      session.bindDesktop(
+        listen: LauncherHost.listenToDesktop,
+        stop: LauncherHost.stopListening,
+        onHome: onHome ?? closePanel,
+        onConfiguration: onConfiguration,
+      );
+    }
     WidgetsBinding.instance.addObserver(this);
     if (LauncherHost.available) {
       _connect();
@@ -35,9 +60,10 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
   final bool wallpaper;
+  late final DesktopSession session;
   late final Ticker tick, poseTick;
-  final _local = Stopwatch()..start();
-  bool _native = false, _dead = false, visible = true, paired = false;
+  late final _clock = SessionClock(LayerClock.nowNs);
+  bool _dead = false, visible = true, paired = false;
   bool near = false, shadows = true;
   double amount = .82, sun = .22;
   double indexSplit = 0, searchSplit = 0;
@@ -78,35 +104,39 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
 
   final tilt = ValueNotifier<Offset>(Offset.zero);
   double _baseX = 0, _baseY = 0, _filteredX = 0, _filteredY = 0;
-  bool _useGravity = true;
+
   bool _zero = true;
-  StreamSubscription<SensorSample>? sensor;
+  late final _lease = SensorLease<SensorSample>(
+    wallpaper: wallpaper,
+    watch: LauncherSensors.watch,
+    onSample: _sample,
+    onReset: _resetPose,
+    onError: (error) => debugPrint('FOLIO sensor $error'),
+  );
   final listeners = <StreamSubscription>[];
   static final _topic = LayerTopic<Float64List>(
-    'folio01b.state.v6',
+    'folio01b.state.v7',
     LayerCodec((s) => s, (v) => v as Float64List),
   );
   static final _ready = LayerTopic<bool>(
-    'folio01b.ready.v6',
+    'folio01b.ready.v7',
     LayerCodec((s) => s, (v) => v == true),
   );
-  LayerBuffer? pipe;
+  LayerSession? _link;
   final payload = Float64List(21);
   PageId page = PageId.home;
   double position = 0, start = 0, target = 0;
   int began = 0, duration = 0;
   bool get running => duration != 0;
-  int get now =>
-      _native ? LayerClock.nowNs() ~/ 1000 : _local.elapsedMicroseconds;
+  int get now => _clock.nowUs;
 
   static const rates = [15, 30, 60, 90, 120];
   static const defaultHz = 30;
   int sensorHz = defaultHz;
-  int _boundHz = 0, _sampleNs = 0;
-  final _readiness = WallpaperReadiness();
+  int _sampleNs = 0;
+  final _readiness = WallpaperGate();
   final displayRotation = ValueNotifier<int>(0);
   bool _wasLinked = false;
-  bool _receivedSurface = false;
   bool _previewBackground = false;
   bool get localRiver =>
       !_previewBackground && !paired && (visible || !_wasLinked);
@@ -176,79 +206,49 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _surfaceChanged(Map state) {
-    final v = state['visible'];
-    if (_dead || v is! bool) return;
-    _receivedSurface = true;
     final rotation = state['rotation'];
     if (rotation is int && rotation >= 0 && rotation <= 3) {
       displayRotation.value = rotation;
     }
-    _readiness.surface(state);
-    if (v == visible) {
-      _publishReady();
-    } else {
-      _setVisible(v);
-    }
-  }
-
-  Future<void> _initialSurface() async {
-    try {
-      final state = await LiveWallpaper.current();
-      if (!_receivedSurface && state != null) _surfaceChanged(state);
-    } catch (e) {
-      debugPrint('FOLIO wallpaper state $e');
-    }
+    _publishReady();
   }
 
   void _sense() {
     if (_dead || !LauncherHost.available) return;
-    if (!visible || amount <= 0 || (wallpaper && paired)) {
-      _pauseSensor();
-      return;
-    }
-    if (sensor != null && _boundHz == sensorHz) return;
-    // Preserve the neutral pose when switching rates in Edition.
-    if (sensor != null) _pauseSensor(reset: false);
-    _boundHz = sensorHz;
-    final type = _useGravity
-        ? 'android.sensor.gravity'
-        : 'android.sensor.accelerometer';
-    sensor = LauncherSensors.watch(type, hz: sensorHz.toDouble()).listen(
-      (s) {
-        if (_dead || !visible || s.values.length < 2) return;
-        final v = s.values;
-        if (!v[0].isFinite || !v[1].isFinite) return;
-        if (_zero) {
-          debugPrint('FOLIO sensor $type ${sensorHz}Hz wallpaper=$wallpaper');
-          _filteredX = x;
-          _filteredY = y;
-          _baseX = v[0] + x * 3;
-          _baseY = v[1] - y * 3;
-          _zero = false;
-        }
-        final dt = _sampleNs == 0
-            ? 1 / sensorHz
-            : ((s.timestampNs - _sampleNs) / 1e9).clamp(0.0, .12);
-        _sampleNs = s.timestampNs;
-        final gain = 1 - math.exp(-dt / .045);
-        final nx = ((_baseX - v[0]) / 3).clamp(-1.0, 1.0);
-        final ny = ((v[1] - _baseY) / 3).clamp(-1.0, 1.0);
-        _filteredX += (nx - _filteredX) * gain;
-        _filteredY += (ny - _filteredY) * gain;
-        final next = Offset(_filteredX, _filteredY);
-        if ((next - (_pending ?? _to)).distanceSquared < .000036) return;
-        _pending = next;
-        _pendingAt = now;
-        if (!poseTick.isActive) poseTick.start();
-      },
-      onError: (Object e) {
-        debugPrint('FOLIO motion $e');
-        if (!_useGravity || _dead) return;
-        _useGravity = false;
-        _pauseSensor();
-        _sense();
-      },
+    unawaited(
+      _lease.update(
+        visible: visible,
+        paired: paired,
+        hz: amount > 0 ? sensorHz.toDouble() : 0,
+      ),
     );
+  }
+
+  void _sample(SensorSample s) {
+    if (_dead || !visible || s.values.length < 2) return;
+    final v = s.values;
+    if (!v[0].isFinite || !v[1].isFinite) return;
+    if (_zero) {
+      _filteredX = x;
+      _filteredY = y;
+      _baseX = v[0] + x * 3;
+      _baseY = v[1] - y * 3;
+      _zero = false;
+    }
+    final dt = _sampleNs == 0
+        ? 1 / sensorHz
+        : ((s.timestampNs - _sampleNs) / 1e9).clamp(0.0, .12);
+    _sampleNs = s.timestampNs;
+    final gain = 1 - math.exp(-dt / .045);
+    final nx = ((_baseX - v[0]) / 3).clamp(-1.0, 1.0);
+    final ny = ((v[1] - _baseY) / 3).clamp(-1.0, 1.0);
+    _filteredX += (nx - _filteredX) * gain;
+    _filteredY += (ny - _filteredY) * gain;
+    final next = Offset(_filteredX, _filteredY);
+    if ((next - (_pending ?? _to)).distanceSquared < .000036) return;
+    _pending = next;
+    _pendingAt = now;
+    if (!poseTick.isActive) poseTick.start();
   }
 
   // Publish at most one segment per vsync. Intermediate frames only repaint
@@ -273,15 +273,10 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  void _pauseSensor({bool reset = true}) {
-    if (sensor != null) {
-      debugPrint('FOLIO sensor off wallpaper=$wallpaper');
-      sensor!.cancel();
-      sensor = null;
-    }
+  void _resetPose() {
     _sampleNs = 0;
     _pending = null;
-    if (!reset) return;
+
     _zero = true;
     poseTick.stop();
     _from = _to = tilt.value;
@@ -294,27 +289,19 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     _wasLinked |= online;
     debugPrint('FOLIO paired=$online wallpaper=$wallpaper');
     if (wallpaper) {
-      if (online) {
-        _pauseSensor();
-      } else {
-        // Keep the last pose while the local sensor establishes its baseline.
+      if (!online) {
         tick.stop();
         duration = 0;
-        _sense();
+      } else {
+        _resetPose();
       }
+      _sense();
     }
     notifyListeners();
   }
 
   Future<void> _connect() async {
     final ipc = LayerIpc.instance;
-    listeners.add(
-      ipc.connection.listen((v) {
-        if (!v) _peer(false);
-        if (v && wallpaper) _publishReady(reconnect: true);
-        if (v && !wallpaper) _send(force: true);
-      }),
-    );
     if (wallpaper) {
       listeners.add(
         FolioPalette.topic.watch().listen((color) {
@@ -322,19 +309,6 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
           _reportColor(color);
         }),
       );
-      listeners.add(
-        _topic.watch().listen((data) {
-          if (data.length == payload.length) _accept(data);
-        }),
-      );
-      listeners.add(
-        LiveWallpaper.events.listen((event) {
-          if (event.method == 'state' && event.arguments is Map) {
-            _surfaceChanged(event.arguments as Map);
-          }
-        }),
-      );
-      unawaited(_initialSurface());
     } else {
       listeners.add(
         LiveWallpaper.events.listen((event) {
@@ -350,79 +324,57 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
         }),
       );
     }
+    final link = _link = LayerSession(
+      clock: _clock,
+      fields: payload.length,
+      connections: ipc.connection,
+      openBuffer: _openBuffer,
+      onError: (error) => debugPrint('FOLIO layer $error'),
+      onDisconnect: () => _peer(false),
+      onReconnect: wallpaper ? () => _publishReady(reconnect: true) : null,
+      snapshot: wallpaper ? null : _snapshot,
+      publish: wallpaper ? null : _topic.emit,
+      messages: wallpaper ? _topic.watch() : null,
+      valid: _valid,
+      receive: wallpaper ? _accept : null,
+    );
+    var shared = false;
     try {
       final info = await LayerBuffer.capabilities();
       if (_dead) return;
       if (!wallpaper) _setPreviewBackground(info['previewBackground'] == true);
-      final shared = info['shared'] == true;
-      final b = await LayerBuffer.open(
-        name: 'folio01b.camera.v6',
-        writer: LayerRole.launcher,
-        recordBytes: payload.lengthInBytes,
-        transport: shared ? LayerTransport.shared : LayerTransport.binary,
-      );
-      if (_dead) {
-        await b.close();
-        return;
-      }
-      final delta = LayerClock.nowNs() ~/ 1000 - now;
-      if (running) began += delta;
-      _at += delta;
-      _pendingAt += delta;
-      _native = true;
-      pipe = b;
-      debugPrint(
-        'FOLIO ${info['target']} shared=${b.shared} protocol=${info['protocol']}',
-      );
-      listeners.add(
-        b.connection.listen((state) {
-          debugPrint('FOLIO buffer $state');
-          if (state == LayerConnection.online) {
-            if (wallpaper) {
-              _read();
-            } else {
-              _send(force: true);
-            }
-          }
-        }),
-      );
-      if (wallpaper)
-        listeners.add(
-          b.changes.listen(
-            (_) => _read(),
-            onError: (Object e) => debugPrint('FOLIO read $e'),
-          ),
-        );
-    } catch (e) {
-      debugPrint('FOLIO topic fallback $e');
+      shared = info['shared'] == true;
+    } catch (error) {
+      debugPrint('FOLIO layer capabilities $error');
     }
-    if (_dead) return;
-    if (wallpaper) {
-      _read();
-    } else {
-      _send(force: true);
+    if (!_dead) {
+      await link.start(connected: ipc.connected, preferShared: shared);
     }
   }
 
-  int count = 0;
-  void _read() {
-    final b = pipe;
-    if (_dead || b == null || b.isWriter) return;
-    final rec = b.readInto(payload);
-    if (!rec.updated) return;
-    if (count++ % 60 == 0 || payload[0] != page.index || payload[5] != duration)
-      debugPrint(
-        'FOLIO rx seq=${rec.sequence} ageUs=${rec.ageNs ~/ 1000} page=${payload[0]} p=${payload[1]}',
-      );
-    _accept(payload);
+  Future<LayerPort> _openBuffer(bool shared, int bytes) async {
+    final b = await LayerBuffer.open(
+      name: 'folio01b.camera.v7',
+      writer: LayerRole.launcher,
+      recordBytes: bytes,
+      transport: shared ? LayerTransport.shared : LayerTransport.binary,
+    );
+    final input = Float64List(bytes ~/ Float64List.bytesPerElement);
+    return LayerPort(
+      online: () => b.state == LayerConnection.online,
+      connections: b.connection.map((s) => s == LayerConnection.online),
+      changes: b.changes,
+      read: () => b.readInto(input).updated ? input : null,
+      write: (packet) => b.write(packet) > 0,
+      close: b.close,
+    );
   }
 
-  void _accept(Float64List a) {
-    if (_dead ||
-        !a.every((v) => v.isFinite) ||
-        a[0] < 0 ||
-        a[0] >= PageId.values.length)
-      return;
+  bool _valid(Float64List a) {
+    if (a[0] < 0 ||
+        a[0] >= PageId.values.length ||
+        a[0] != a[0].truncateToDouble())
+      return false;
     if (a[1] < 0 ||
         a[1] > 2 ||
         a[2] < 0 ||
@@ -447,7 +399,12 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
         a[19] < 0 ||
         a[19] > 1 ||
         (a[11] != 0 && a[11] != 1))
-      return;
+      return false;
+    return true;
+  }
+
+  void _accept(Float64List a, bool synchronized) {
+    if (_dead) return;
     final route = PageId.values[a[0].toInt()];
     final waking = !paired;
     _peer(a[11] == 1);
@@ -481,7 +438,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     _from = Offset(a[6], a[7]);
     _to = Offset(a[12], a[13]);
     _span = a[15].toInt();
-    _at = _native && (now - a[14]).abs() < 10000000 ? a[14].toInt() : now;
+    _at = synchronized && (now - a[14]).abs() < 10000000 ? a[14].toInt() : now;
     _frame();
     if (!changed) return;
     page = route;
@@ -489,7 +446,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     start = a[2];
     target = a[3];
     began = a[4].toInt();
-    duration = _native ? a[5].toInt() : 0;
+    duration = synchronized ? a[5].toInt() : 0;
     amount = a[8];
     sun = a[9];
     indexSplit = a[16];
@@ -504,8 +461,12 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
 
   void _send({bool force = false}) {
     if (wallpaper || _dead || !LauncherHost.available) return;
-    final b = pipe;
-    if (!force && b?.state != LayerConnection.online && !paired) return;
+    final link = _link;
+    if (link == null || (!force && !link.buffered && !paired)) return;
+    link.send();
+  }
+
+  Float64List _snapshot() {
     payload.setAll(0, [
       page.index.toDouble(),
       position,
@@ -529,11 +490,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
       canopy,
       swipeCharacter ? 1.0 : 0.0,
     ]);
-    if (b != null && b.state == LayerConnection.online) {
-      if (b.write(payload) > 0) return;
-    }
-    if (LayerIpc.instance.connected || force)
-      _topic.publish(Float64List.fromList(payload));
+    return payload;
   }
 
   void refresh() {
@@ -556,7 +513,11 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
           page = target == 1 ? PageId.search : PageId.drawer;
           position = 1;
         } else if (position == 0) {
-          page = PageId.home;
+          if (wallpaper) {
+            page = PageId.home;
+          } else {
+            _finishHome?.call();
+          }
         }
         if (!wallpaper) debugPrint('FOLIO settled ${page.name} $position');
       }
@@ -564,11 +525,12 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     if (running && !tick.isActive) tick.start();
     if (!running && tick.isActive) tick.stop();
     notifyListeners();
-    if (!wallpaper && (!running || pipe?.state != LayerConnection.online))
+    if (!wallpaper && (!running || _link?.buffered != true || !_clock.shared))
       _send();
   }
 
   void jump(PageId route, double value) {
+    _cancelHome();
     tick.stop();
     duration = 0;
     page = route;
@@ -583,8 +545,26 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     settle(destination == PageId.search ? 1 : 0);
   }
 
-  bool get _closingPanel =>
-      running && target == 0 && page != PageId.switching && !changingCharacter;
+  VoidCallback? _finishHome;
+  late final _home = HomeCoordinator(
+    animate: (finish) {
+      _finishHome = finish;
+      if (page == PageId.switching) {
+        page = position < .5 ? PageId.drawer : PageId.search;
+        position = 1;
+      }
+      _animate(0);
+    },
+    commit: () {
+      _finishHome = null;
+      _resetPanel();
+    },
+  );
+
+  void _cancelHome() {
+    _home.cancel();
+    _finishHome = null;
+  }
 
   void _resetPanel() {
     tick.stop();
@@ -594,21 +574,20 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void closePanel() {
-    // Launch completion and a HOME intent can request the same close.
-    if (_closingPanel) return;
-    if (!visible) {
-      _resetPanel();
-      _send(force: true);
-      return;
-    }
-    if (page == PageId.switching) {
-      page = position < .5 ? PageId.drawer : PageId.search;
-      position = 1;
-    }
-    settle(0);
+    _home.request();
+    if (!visible) _send(force: true);
   }
 
   void settle(double value) {
+    if (value == 0 && page != PageId.switching && !changingCharacter) {
+      closePanel();
+      return;
+    }
+    _cancelHome();
+    _animate(value);
+  }
+
+  void _animate(double value) {
     start = position;
     target = value;
     began = now;
@@ -619,6 +598,11 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
                 speed)
             .round();
     if ((value - position).abs() < .001) {
+      if (_finishHome != null) {
+        _finishHome!();
+        refresh();
+        return;
+      }
       if (changingCharacter) {
         tick.stop();
         _finishCharacter(value);
@@ -636,38 +620,44 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     if (_dead || visible == v) return;
     if (!v && !wallpaper && changingCharacter && !running) settle(0);
     visible = v;
+    if (!wallpaper) _home.setVisible(v);
     if (v) {
       _sense();
       _advance();
     } else {
-      _pauseSensor();
+      _sense();
+      _resetPose();
       tick.stop();
-      if (!wallpaper && _closingPanel) _resetPanel();
-      if (wallpaper) _readiness.pause();
     }
     if (wallpaper) _publishReady();
     _send(force: true);
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState s) {
-    // Flutter enables frames at inactive, before the window regains focus.
-    // The wallpaper service supplies its own surface visibility.
-    if (s == AppLifecycleState.inactive && wallpaper) return;
-    _setVisible(
-      s == AppLifecycleState.resumed || s == AppLifecycleState.inactive,
-    );
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        session.resume();
+      case AppLifecycleState.inactive:
+        session.inactive();
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+        session.hide();
+    }
   }
 
   @override
   void dispose() {
     _dead = true;
     WidgetsBinding.instance.removeObserver(this);
-    _pauseSensor();
+    session.dispose();
+    _cancelHome();
+    unawaited(_lease.close());
     for (final s in listeners) {
       s.cancel();
     }
-    pipe?.close();
+    unawaited(_link?.close());
     poseTick.dispose();
     tilt.dispose();
     displayRotation.dispose();

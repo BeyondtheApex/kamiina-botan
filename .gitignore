@@ -5,6 +5,7 @@ __pycache__/
 *.pyc
 pubspec_overrides.yaml
 /packages/launcher_sdk
+/packages/launcher_runtime
 .env
 *.jks
 *.keystore

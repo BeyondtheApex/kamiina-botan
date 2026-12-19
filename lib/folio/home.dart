@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:material_ui/material_ui.dart';
 import 'package:launcher_sdk/launcher_sdk.dart';
+import 'package:launcher_runtime/launcher_runtime.dart';
 import 'package:intl/intl.dart';
 
 import '../app_directory.dart';
@@ -13,7 +14,6 @@ import '../catalog.dart';
 import '../desktop_strings.dart';
 import '../system_widget_section.dart';
 import 'languages.dart';
-import 'display.dart';
 import 'media_controls.dart';
 import 'motion.dart';
 import 'palette.dart';
@@ -88,7 +88,7 @@ enum _ShortcutLayout {
 }
 
 class _HomeState extends State<_Home> with TickerProviderStateMixin {
-  late final Motion m = Motion(false, this);
+  late final Motion m = Motion(false, this, onHome: home, onConfiguration: load);
   final input = TextEditingController(), focus = FocusNode();
   final directory = GlobalKey<_IndexDirectoryState>();
   final cards = ScrollController();
@@ -105,7 +105,11 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
       customPins = false;
   final playback = _Playback();
   final palette = FolioPalette();
-  final display = FolioDisplay();
+  final display = DisplayPreferences(
+    activeMode: LauncherDisplay.activeMode,
+    supportedModes: LauncherDisplay.supportedModes,
+    setPreferredMode: LauncherDisplay.setPreferredMode,
+  );
   bool changingRate = false;
 
   Future<void> selectRate(int rate, {bool restoring = false}) async {
@@ -173,10 +177,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
       unawaited(save());
     };
     m.addListener(land);
-    if (LauncherHost.available) {
-      LauncherHost.listenToDesktop(onHome: home, onConfiguration: load);
-      load();
-    }
+    if (LauncherHost.available) load();
     clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && m.visible && DateTime.now().second == 0) setState(() {});
     });
@@ -198,7 +199,6 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
   bool requestKeyboard = false, monthOpen = false, directSwitch = true;
   @override
   void dispose() {
-    if (LauncherHost.available) LauncherHost.stopListening();
     clock?.cancel();
     playback.dispose();
     weather.dispose();

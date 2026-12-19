@@ -67,6 +67,17 @@ void main() {
     m.closePanel();
     m.jump(PageId.drawer, .52);
     check(!m.tick.isActive && m.position == .52, 'drag takes over');
+    m.didChangeAppLifecycleState(AppLifecycleState.hidden);
+    check(m.position == .52, 'cancelled return must not commit on hide');
+    m.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    m.settle(0);
+    m.closePanel();
+    m.didChangeAppLifecycleState(AppLifecycleState.hidden);
+    check(m.page == PageId.home && !m.running, 'new return after takeover');
+    m.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    m.jump(PageId.search, .0001);
+    m.closePanel();
+    check(m.page == PageId.home && !m.running, 'commit without ticking');
     print('Folio lifecycle checks passed');
   } catch (error, stack) {
     print('$error\n$stack');

@@ -1,4 +1,4 @@
-import '../lib/folio/wallpaper_readiness.dart';
+import 'package:launcher_runtime/launcher_runtime.dart';
 
 // Run directly with Dart, without a Flutter engine or a device.
 void main() {
@@ -13,7 +13,7 @@ void main() {
     }
   }
 
-  final wall = WallpaperReadiness();
+  final wall = WallpaperGate();
   bool? send({bool visible = true, bool reconnect = false}) =>
       wall.update(visible: visible, reconnect: reconnect);
 
@@ -42,7 +42,7 @@ void main() {
   expect(send(), true, 'new surface with cached artwork');
   expect(send(reconnect: true), true, 'reconnect after new frame');
 
-  final preview = WallpaperReadiness()..artworkPainted();
+  final preview = WallpaperGate()..artworkPainted();
   expect(preview.update(visible: true), null, 'unknown surface');
   preview.surface({'visible': true});
   expect(preview.update(visible: true), true, 'legacy preview');

@@ -13,6 +13,8 @@ dependencies:
   material_ui: 1.1.0
   launcher_sdk:
     path: packages/launcher_sdk
+  launcher_runtime:
+    path: packages/launcher_runtime
   provider: ^6.1.5+1
   animations: ^3.0.0
   equatable: ^3.0.0

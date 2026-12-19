@@ -1,5 +1,7 @@
 # Folio 桌面开发经验与复用边界
 
+**当前接入情况**　`launcher_sdk` 提供宿主桥接。独立纯 Dart 包 `launcher_runtime` 提供 DesktopSession、HomeCoordinator、WallpaperGate、DisplayPreferences、LayerSession、LayerPort、SessionClock、SensorLease 和 ProfileCatalog。[Motion](../lib/folio/motion.dart) 和 [Home](../lib/folio/home.dart) 传入 SDK 方法和事件流。接入说明和测试位于宿主 `packages/launcher_runtime/README.md` 和 `packages/launcher_runtime/test/desktop_test.dart`。第 7 节保留设计草案。普通 Flutter 应用也会遇到的资源加载和界面性能问题由项目处理。
+
 这份记录面向下一位写 Dart 桌面的人。遇到卡顿、跳帧、闪底或返回位置错误时，先找出**哪一个事件改变了什么状态，哪一层在下一帧用了它**。系统侧要核对事件先后与状态归属，界面侧要核对每次变化引起的构建、布局和绘制范围。
 
 依据为子模块 `3d070b7` 及其历史、整理时工作区中的 Home、壁纸就绪和 Edition／Search 改动，以及同一工作区的 Android 宿主。下文的“风险”包括从代码防护逻辑推断出的故障方式。只有标明测试条件的数字属于实测。文内链接均相对子模块，宿主路径从 flutterlauncher 根目录起算。
@@ -40,8 +42,8 @@ Android 的 Home、界面内的 Back、应用启动成功、窗口失焦和锁�
 
 - 宿主 `FlutterWallpaperService.kt` 在挂接时设置实际宽高、密度和视口约束。渲染器报告首帧时再次发状态，销毁时停止向旧表面渲染。当前实现用挂接状态和 `isDisplayingFlutterUi` 生成 `frameReady`。
 - [river.dart](../lib/folio/river.dart) 的主场景完成素材加载后，在帧后回调里执行 `markPainted()`。这表示项目内容已画过。宿主首帧也可能只是底色，所以单看它仍不充分。
-- [WallpaperReadiness](../lib/folio/wallpaper_readiness.dart) 合并运行时可见、当前表面可显示、项目素材已画过三个条件。暂停时只撤销表面资格，普通重复值不重发，重连要重发当前值，包括 false。旧宿主或预览缺少 `frameReady` 时退回可见性判断，保证弱于新协议。
-- `_connect()` 先监听事件再查询 `LiveWallpaper.current()`。若已收到实时状态，迟到的初始查询必须作废。桌面用 `localRiver` 结合配对、可见性、历史连接和预览背景决定是否自己画，避免预览已经提供背景时重复叠画。
+- `launcher_runtime` 的 `WallpaperGate` 合并运行时可见、当前表面可显示、项目素材已画过三个条件。暂停时只撤销表面资格，普通重复值不重发，重连要重发当前值，包括 false。旧宿主或预览缺少 `frameReady` 时退回可见性判断，保证弱于新协议。
+- `DesktopSession.wallpaper` 先监听事件再查询 `LiveWallpaper.current()`。若已收到实时状态，迟到的初始查询必须作废。桌面用 `localRiver` 结合配对、可见性、历史连接和预览背景决定是否自己画，避免预览已经提供背景时重复叠画。
 
 [wallpaper_readiness_test.dart](../test/wallpaper_readiness_test.dart) 覆盖暂停、重挂、迟到回调、重复通知和旧版预览。真机还要验证首次设置动态壁纸、熄屏期间销毁表面、单独重启壁纸服务。逐帧检查交接处有没有空白帧或两份背景。
 
@@ -49,12 +51,12 @@ Android 的 Home、界面内的 Back、应用启动成功、窗口失焦和锁�
 
 桌面收手时若只通知对端“现在开始”，壁纸收到得越晚，相位就越落后。两个引擎也可能收到不同数量的帧回调。[motion.dart](../lib/folio/motion.dart) 的做法可以分成四步。
 
-1. **确定写入方。** 桌面写入带版本的 `folio01b.camera.v6`，两边约定 21 个 Float64 的布局。拖动时发送当前进度。松手时发送起点、目标、开始时间和时长，在线缓冲区下无需每帧传整段动画的中间值。最后仍要发送稳定状态。
-2. **统一时间。** `LayerClock.nowNs()` 读取 Android CLOCK_BOOTTIME，Motion 转为微秒。两端按同一个时刻计算进度。例子里一段 400 ms 动画晚到 80 ms，接收端应从时间比例 0.2 处求曲线值。初始化从本地 Stopwatch 切换到系统时钟时，要同时平移正在运行的开始时间和姿态时间戳。
+1. **确定写入方。** 桌面写入带版本的 `folio01b.camera.v7`，两边约定 3 个头字段和 21 个场景字段，均为 Float64。拖动时发送当前进度。松手时发送起点、目标、开始时间和时长，在线缓冲区下无需每帧传整段动画的中间值。最后仍要发送稳定状态。
+2. **统一时间。** `LayerClock.nowNs()` 读取 Android CLOCK_BOOTTIME，Motion 转为微秒。两端按同一个时刻计算进度。例子里一段 400 ms 动画晚到 80 ms，接收端应从时间比例 0.2 处求曲线值。SessionClock 在首次使用时确定时钟，无系统时钟时改用本地计时。
 3. **允许降级。** `LayerBuffer.capabilities()` 决定使用共享内存或二进制传输，缓冲区不可用时还有 `LayerTopic`。接收端先核对记录长度、数值和范围。拿不到共同时间基准时当前实现禁用远端按时长推演，依赖收到的状态更新。要单独验证降级模式下的连贯性。
 4. **重连以当前状态为准。** 连接恢复后重发或读取最新快照。断开时壁纸停止旧动画，保留当前姿态。最后一包可能同时表示“桌面已隐藏”和“已回首页”，因此即使退出配对也要处理其中的首页终态。
 
-调试时同时记录 `LayerRecord.epoch / sequence / ageNs / dropped`、传输方式、双方的目标和采样时间。SDK 提供这些字段，当前 Folio 日志只输出其中一部分。跨通道旧包覆盖新状态仍值得做专项测试，不能从字段存在推断已有完整去重保证。宿主依据见 `packages/launcher_sdk/lib/src/layer_buffer.dart` 和 `layers.dart`。
+调试时同时记录 `LayerRecord.epoch / sequence / ageNs / dropped`、传输方式、双方的目标和采样时间。SDK 提供这些字段，当前 Folio 日志只输出其中一部分。LayerSession 使用跨通道共用的代号、序号和发送时间拒绝过期状态。宿主依据见 `packages/launcher_sdk/lib/src/layer_buffer.dart` 和 `layers.dart`。
 
 ### 3.1 双端分别画什么，最少需要同步什么
 
@@ -75,7 +77,7 @@ Android 的 Home、界面内的 Back、应用启动成功、窗口失焦和锁�
 
 **从当前实现找开销。** [home.dart](../lib/folio/home.dart) 用 `localRiver` 决定是否补画主背景，局部的 `River(detail: true)` 属于桌面构图。[river.dart](../lib/folio/river.dart) 用 `Framing.aperture` 推导主场景开口，完全淡出或开口为空时跳过主景绘制。这里有一条需要实机确认的边界。被桌面控件盖住的像素，可能在系统单独采样壁纸时重新出现。只有确认采样也允许该区域为空，才可以据此裁掉。如果模糊边缘露出纸色，先比较扩大背景绘制范围、保留边缘余量或补一层连续底图的效果。
 
-[motion.dart](../lib/folio/motion.dart) 目前用一份 21 个 Float64 的记录传递页面、动作、姿态、配置和可见性。每条有效载荷 168 字节，假设每秒 120 条，约 19.7 KiB/s，未计协议和复制成本。这只是量级估算。一次普通 `change()` 也会走 `m.refresh() → _send(force: true)`，即便改的只是本地显示选项。拖动的 `jump()` 也会刷新。在线缓冲区已能让松手动画在两端自行推进，姿态路径也已经合并采样。**优先排查没有改变壁纸却唤醒对端的次数、重复绘制和重复解码。** 只缩短记录未必能省下这些成本。
+[motion.dart](../lib/folio/motion.dart) 目前用一份 21 个 Float64 的记录传递页面、动作、姿态、配置和可见性。每条有效载荷 168 字节，加上 24 字节的会话头，假设每秒 120 条，约 22.5 KiB/s，未计协议和复制成本。这只是量级估算。一次普通 `change()` 也会走 `m.refresh() → _send(force: true)`，即便改的只是本地显示选项。拖动的 `jump()` 也会刷新。在线缓冲区已能让松手动画在两端自行推进，姿态路径也已经合并采样。**优先排查没有改变壁纸却唤醒对端的次数、重复绘制和重复解码。** 只缩短记录未必能省下这些成本。
 
 **建议的发送规则，供后续封装。**
 
@@ -90,7 +92,7 @@ Android 的 Home、界面内的 Back、应用启动成功、窗口失焦和锁�
 
 两端各自读传感器会得到不同零点和采样时间。Folio 配对后由桌面采样，壁纸停本地订阅。断联后壁纸按最后姿态建立本地基线。不可见或视差强度为零时停采，切换采样率时保留中性位置。重力传感器报错时退到加速度计。
 
-`_sense()` 用样本时间差滤波，忽略过小变化，只保留待处理的新姿态。`_frame()` 每个垂直同步周期最多提交一段新的姿态插值，期间按显示帧更新 `tilt`。**传感器采样率、屏幕刷新率、实际呈现帧率是三个不同的量。** 验证可在倾斜手机时改采样率、断开壁纸再恢复，观察是否突然回正，隐藏后是否还有订阅。
+`_sense()` 将可见性和配对状态传给 SensorLease，`_sample()` 用样本时间差滤波，忽略过小变化，只保留待处理的新姿态。`_frame()` 每个垂直同步周期最多提交一段新的姿态插值，期间按显示帧更新 `tilt`。**传感器采样率、屏幕刷新率、实际呈现帧率是三个不同的量。** 验证可在倾斜手机时改采样率、断开壁纸再恢复，观察是否突然回正，隐藏后是否还有订阅。
 
 ### 5. 键盘、边缘手势和刷新率由系统提供条件
 
@@ -98,7 +100,7 @@ Android 的 Home、界面内的 Back、应用启动成功、窗口失焦和锁�
 | --- | --- |
 | 系统返回手势使用屏幕边缘，桌面内容又经过缩放 | [home.dart](../lib/folio/home.dart) 先用全局坐标和 `systemGestureInsets` 判定起点，再用局部坐标命中页面。Index 边缘检索走纵向。分别测手势导航和三键导航，检查系统返回能否优先接管 |
 | 输入法可能逐帧改变底部遮挡，抬起或收回途中也可能反向 | Search 停稳再申请焦点，离开时清理待请求标记。固定画布关闭 Scaffold 自动避让，自行把 `viewInsets.bottom` 换算到设计坐标。布局取舍见第二部分 |
-| 显示模式 ID 属于当前显示器，某些高刷模式还会改变分辨率 | [display.dart](../lib/folio/display.dart) 保存 Hz 偏好，使用时重新查询同宽高模式，0 表示自动。不可用时给出反馈。验证切换分辨率、恢复旧偏好和自动模式，分别记录请求值与实际观测值 |
+| 显示模式 ID 属于当前显示器，某些高刷模式还会改变分辨率 | [home.dart](../lib/folio/home.dart) 保存 Hz 偏好，`launcher_runtime` 的 DisplayPreferences 使用时重新查询同宽高模式，0 表示自动。不可用时给出反馈。验证切换分辨率、恢复旧偏好和自动模式，分别记录请求值与实际观测值 |
 
 ### 5.1 横屏应用进入最近任务，以及待补充的多屏适配
 

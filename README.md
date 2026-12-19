@@ -11,6 +11,6 @@
 - `work/restoration/` 保留制作样本和脚本。旧脚本中的外部路径按制作时的环境保留。
 - `work/skills/launcher-art-direction/` 存放设计技能和分层参考。
 
-通过宿主的 `default-project` 子模块构建。宿主提供 `packages/launcher_sdk`。在宿主根目录运行 `python tools/prepare_theme.py` 后再使用 Flutter。单独开发时可以在此仓库根目录创建忽略的 `pubspec_overrides.yaml`，在 `dependency_overrides` 下将 `launcher_sdk.path` 指向本机宿主的 SDK 目录。
+通过宿主的 `default-project` 子模块构建。宿主提供桥接包 `packages/launcher_sdk` 和纯 Dart 包 `packages/launcher_runtime`。在宿主根目录运行 `python tools/prepare_theme.py` 后再使用 Flutter。单独开发时可以在此仓库根目录创建忽略的 `pubspec_overrides.yaml`，在 `dependency_overrides` 下将两个包的 path 分别指向本机宿主的对应目录。
 
 Notes 和 Menus 分别控制注释和菜单。新增语言时参照 `lib/l10n/app_en.arb` 新增 ARB，填写 `@@locale` 和 `languageName`，再运行 `flutter gen-l10n`。

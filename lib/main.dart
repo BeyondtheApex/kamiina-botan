@@ -17,6 +17,7 @@ void main() {
 @pragma('vm:entry-point')
 void wallpaperMain() {
   WidgetsFlutterBinding.ensureInitialized();
+  if (!const bool.fromEnvironment('launcher.hosted')) LauncherAutomation().install();
   runApp(
     const Directionality(
       textDirection: TextDirection.ltr,
