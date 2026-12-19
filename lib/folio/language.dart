@@ -17,26 +17,30 @@ extension _LanguageLabels on FolioLanguages {
 }
 
 extension LanguageSettings on _HomeState {
-  Widget languageSettings() => group('Language', lang.notes?.languageHint, [
-    setting(
-      'Notes',
-      lang.notes?.notesHint,
-      _languagePicker(
-        lang.notesLocale,
-        (value) => lang.notesLocale = value,
-        allowHidden: true,
+  Widget languageSettings() => group(
+    'Language',
+    lang.notes?.languageHint,
+    () => [
+      setting(
+        'Notes',
+        lang.notes?.notesHint,
+        _languagePicker(
+          lang.notesLocale,
+          (value) => lang.notesLocale = value,
+          allowHidden: true,
+        ),
       ),
-    ),
-    setting(
-      'Menus',
-      lang.notes?.menusHint,
-      _languagePicker(
-        lang.menuLocale,
-        (value) => lang.menuLocale = value!,
-        allowHidden: false,
+      setting(
+        'Menus',
+        lang.notes?.menusHint,
+        _languagePicker(
+          lang.menuLocale,
+          (value) => lang.menuLocale = value!,
+          allowHidden: false,
+        ),
       ),
-    ),
-  ]);
+    ],
+  );
 
   Widget _languagePicker(
     Locale? current,

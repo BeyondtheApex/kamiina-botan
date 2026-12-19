@@ -464,6 +464,18 @@ abstract class DesktopStrings {
   /// **'Focus on the foreground'**
   String get focusHint;
 
+  /// No description provided for @botanFocusHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Blur the background behind Botan'**
+  String get botanFocusHint;
+
+  /// No description provided for @tapFocusHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the artwork to toggle depth of field'**
+  String get tapFocusHint;
+
   /// No description provided for @folder.
   ///
   /// In en, this message translates to:

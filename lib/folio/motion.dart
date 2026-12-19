@@ -8,6 +8,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:launcher_sdk/launcher_sdk.dart';
 
 import 'palette.dart';
+import 'wallpaper_readiness.dart';
 
 enum PageId { home, drawer, search, today, edition, switching, character }
 
@@ -102,7 +103,10 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
   static const defaultHz = 30;
   int sensorHz = defaultHz;
   int _boundHz = 0, _sampleNs = 0;
-  bool _painted = false, _wasLinked = false;
+  final _readiness = WallpaperReadiness();
+  final displayRotation = ValueNotifier<int>(0);
+  bool _wasLinked = false;
+  bool _receivedSurface = false;
   bool _previewBackground = false;
   bool get localRiver =>
       !_previewBackground && !paired && (visible || !_wasLinked);
@@ -161,8 +165,39 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void markPainted() {
-    _painted = true;
-    _ready.publish(visible);
+    if (_dead || !wallpaper) return;
+    _readiness.artworkPainted();
+    _publishReady();
+  }
+
+  void _publishReady({bool reconnect = false}) {
+    final value = _readiness.update(visible: visible, reconnect: reconnect);
+    if (value != null) unawaited(_ready.publish(value));
+  }
+
+  void _surfaceChanged(Map state) {
+    final v = state['visible'];
+    if (_dead || v is! bool) return;
+    _receivedSurface = true;
+    final rotation = state['rotation'];
+    if (rotation is int && rotation >= 0 && rotation <= 3) {
+      displayRotation.value = rotation;
+    }
+    _readiness.surface(state);
+    if (v == visible) {
+      _publishReady();
+    } else {
+      _setVisible(v);
+    }
+  }
+
+  Future<void> _initialSurface() async {
+    try {
+      final state = await LiveWallpaper.current();
+      if (!_receivedSurface && state != null) _surfaceChanged(state);
+    } catch (e) {
+      debugPrint('FOLIO wallpaper state $e');
+    }
   }
 
   void _sense() {
@@ -276,7 +311,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     listeners.add(
       ipc.connection.listen((v) {
         if (!v) _peer(false);
-        if (v && wallpaper && _painted) _ready.publish(visible);
+        if (v && wallpaper) _publishReady(reconnect: true);
         if (v && !wallpaper) _send(force: true);
       }),
     );
@@ -295,11 +330,11 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
       listeners.add(
         LiveWallpaper.events.listen((event) {
           if (event.method == 'state' && event.arguments is Map) {
-            final v = (event.arguments as Map)['visible'];
-            if (v is bool) _setVisible(v);
+            _surfaceChanged(event.arguments as Map);
           }
         }),
       );
+      unawaited(_initialSurface());
     } else {
       listeners.add(
         LiveWallpaper.events.listen((event) {
@@ -363,7 +398,6 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (_dead) return;
     if (wallpaper) {
-      if (_painted) await _ready.publish(visible);
       _read();
     } else {
       _send(force: true);
@@ -414,10 +448,21 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
         a[19] > 1 ||
         (a[11] != 0 && a[11] != 1))
       return;
+    final route = PageId.values[a[0].toInt()];
     final waking = !paired;
     _peer(a[11] == 1);
-    if (!paired) return;
-    final route = PageId.values[a[0].toInt()];
+    if (!paired) {
+      // The final hidden packet can also be the only frame at rest. Keep
+      // standalone tilt, but don't leave the artwork in a half-closed panel.
+      if (route == PageId.home &&
+          a[1] == 0 &&
+          a[5] == 0 &&
+          (page != PageId.home || position != 0 || running)) {
+        _resetPanel();
+        notifyListeners();
+      }
+      return;
+    }
     final changed =
         waking ||
         route != page ||
@@ -538,6 +583,31 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     settle(destination == PageId.search ? 1 : 0);
   }
 
+  bool get _closingPanel =>
+      running && target == 0 && page != PageId.switching && !changingCharacter;
+
+  void _resetPanel() {
+    tick.stop();
+    page = PageId.home;
+    start = target = position = 0;
+    duration = 0;
+  }
+
+  void closePanel() {
+    // Launch completion and a HOME intent can request the same close.
+    if (_closingPanel) return;
+    if (!visible) {
+      _resetPanel();
+      _send(force: true);
+      return;
+    }
+    if (page == PageId.switching) {
+      page = position < .5 ? PageId.drawer : PageId.search;
+      position = 1;
+    }
+    settle(0);
+  }
+
   void settle(double value) {
     start = position;
     target = value;
@@ -569,19 +639,24 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     if (v) {
       _sense();
       _advance();
-      if (wallpaper && _painted) _ready.publish(true);
     } else {
       _pauseSensor();
       tick.stop();
-      if (wallpaper && _painted) _ready.publish(false);
+      if (!wallpaper && _closingPanel) _resetPanel();
+      if (wallpaper) _readiness.pause();
     }
+    if (wallpaper) _publishReady();
     _send(force: true);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
-    if (s != AppLifecycleState.inactive)
-      _setVisible(s == AppLifecycleState.resumed);
+    // Flutter enables frames at inactive, before the window regains focus.
+    // The wallpaper service supplies its own surface visibility.
+    if (s == AppLifecycleState.inactive && wallpaper) return;
+    _setVisible(
+      s == AppLifecycleState.resumed || s == AppLifecycleState.inactive,
+    );
   }
 
   @override
@@ -595,6 +670,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     pipe?.close();
     poseTick.dispose();
     tilt.dispose();
+    displayRotation.dispose();
     tick.dispose();
     super.dispose();
   }

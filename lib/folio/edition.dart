@@ -82,13 +82,13 @@ extension Edition on _HomeState {
       value: value,
       activeColor: ink,
       onChanged: (v) {
-        fn(v);
+        updateView(() => fn(v));
         m.refresh();
       },
       onChangeEnd: (_) => save(),
     ),
   );
-  Widget group(String title, String? sub, List<Widget> items) {
+  Widget group(String title, String? sub, List<Widget> Function() items) {
     final open = expandedGroup == title;
     const duration = Duration(milliseconds: 220);
     return Column(
@@ -145,7 +145,7 @@ extension Edition on _HomeState {
           child: open
               ? Padding(
                   padding: const EdgeInsets.only(left: 16, bottom: 6),
-                  child: Column(children: items),
+                  child: Column(children: items()),
                 )
               : const SizedBox(width: double.infinity),
         ),
@@ -172,11 +172,13 @@ extension Edition on _HomeState {
           divisions: 12,
           activeColor: ink,
           onChanged: (v) {
-            if (index) {
-              m.indexSplit = v;
-            } else {
-              m.searchSplit = v;
-            }
+            updateView(() {
+              if (index) {
+                m.indexSplit = v;
+              } else {
+                m.searchSplit = v;
+              }
+            });
             m.refresh();
           },
           onChangeEnd: (_) => save(),
@@ -186,7 +188,6 @@ extension Edition on _HomeState {
   }
 
   Widget edition() {
-    final shortcuts = selected;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -198,245 +199,272 @@ extension Edition on _HomeState {
           child: SingleChildScrollView(
             child: Column(
               children: [
-                group('Cover', lang.notes?.coverHint, [
-                  setting(
-                    'Character',
-                    m.botan ? lang.notes?.botanHint : lang.notes?.ibukiHint,
-                    _choices(const {false: 'Ibuki', true: 'Botan'}, m.botan, (
-                      v,
-                    ) {
-                      if (m.botan == v) return;
-                      m.botan = v;
-                      if (palette.sync) applyColors();
-                    }),
-                  ),
-                  setting(
-                    'Clock',
-                    lang.notes?.timeFormatHint,
-                    action(
-                      h12 ? '12 hours  ⌄' : '24 hours  ⌄',
-                      () => change(() => h12 = !h12),
+                group(
+                  'Cover',
+                  lang.notes?.coverHint,
+                  () => [
+                    setting(
+                      'Character',
+                      m.botan ? lang.notes?.botanHint : lang.notes?.ibukiHint,
+                      _choices(const {false: 'Ibuki', true: 'Botan'}, m.botan, (
+                        v,
+                      ) {
+                        if (m.botan == v) return;
+                        m.botan = v;
+                        if (palette.sync) applyColors();
+                      }),
                     ),
-                  ),
-                  setting(
-                    'Shortcuts layout',
-                    lang.notes?.shortcutLayoutHint,
-                    action(
-                      '${layout.label}  ⇄',
-                      () => change(() => layout = layout.next),
+                    setting(
+                      'Clock',
+                      lang.notes?.timeFormatHint,
+                      action(
+                        h12 ? '12 hours  ⌄' : '24 hours  ⌄',
+                        () => change(() => h12 = !h12),
+                      ),
                     ),
-                  ),
-                  setting(
-                    'Credits',
-                    lang.notes?.creditsHint,
-                    check(showCredit, (v) => showCredit = v),
-                  ),
-                  setting(
-                    'Cover text',
-                    lang.notes?.coverTextHint,
-                    action('Edit  ↗', editCopy),
-                  ),
-                  playerSetting(),
-                  favorites(shortcuts),
-                ]),
+                    setting(
+                      'Shortcuts layout',
+                      lang.notes?.shortcutLayoutHint,
+                      action(
+                        '${layout.label}  ⇄',
+                        () => change(() => layout = layout.next),
+                      ),
+                    ),
+                    setting(
+                      'Credits',
+                      lang.notes?.creditsHint,
+                      check(showCredit, (v) => showCredit = v),
+                    ),
+                    setting(
+                      'Cover text',
+                      lang.notes?.coverTextHint,
+                      action('Edit  ↗', editCopy),
+                    ),
+                    playerSetting(),
+                    favorites(selected),
+                  ],
+                ),
                 colorSettings(),
                 languageSettings(),
-                group('Directory', lang.notes?.directoryHint, [
-                  setting(
-                    'Index icons',
-                    lang.notes?.iconsHint,
-                    check(icons, (v) => icons = v),
-                  ),
-                  setting(
-                    'Index sensitivity',
-                    _withValue(
-                      lang.notes?.sensitivityHint,
-                      '${indexSensitivity.toStringAsFixed(2)}×',
+                group(
+                  'Directory',
+                  lang.notes?.directoryHint,
+                  () => [
+                    setting(
+                      'Index icons',
+                      lang.notes?.iconsHint,
+                      check(icons, (v) => icons = v),
                     ),
-                    SizedBox(
-                      width: 145,
-                      child: Slider(
-                        min: .5,
-                        max: 2,
-                        divisions: 6,
-                        activeColor: ink,
-                        value: indexSensitivity,
-                        onChanged: (value) =>
-                            updateView(() => indexSensitivity = value),
-                        onChangeEnd: (_) => save(),
+                    setting(
+                      'Index sensitivity',
+                      _withValue(
+                        lang.notes?.sensitivityHint,
+                        '${indexSensitivity.toStringAsFixed(2)}×',
+                      ),
+                      SizedBox(
+                        width: 145,
+                        child: Slider(
+                          min: .5,
+                          max: 2,
+                          divisions: 6,
+                          activeColor: ink,
+                          value: indexSensitivity,
+                          onChanged: (value) =>
+                              updateView(() => indexSensitivity = value),
+                          onChangeEnd: (_) => save(),
+                        ),
                       ),
                     ),
-                  ),
-                  setting(
-                    'Edge width',
-                    _withValue(lang.notes?.edgeWidthHint, '$edgeWidth px'),
-                    SizedBox(
-                      width: 145,
-                      child: Slider(
-                        value: edgeWidth.toDouble(),
-                        max: maxEdge.toDouble(),
-                        divisions: maxEdge,
-                        activeColor: ink,
-                        onChanged: (v) =>
-                            updateView(() => edgePixels = v.round()),
-                        onChangeEnd: (_) => save(),
+                    setting(
+                      'Edge width',
+                      _withValue(lang.notes?.edgeWidthHint, '$edgeWidth px'),
+                      SizedBox(
+                        width: 145,
+                        child: Slider(
+                          value: edgeWidth.toDouble(),
+                          max: maxEdge.toDouble(),
+                          divisions: maxEdge,
+                          activeColor: ink,
+                          onChanged: (v) =>
+                              updateView(() => edgePixels = v.round()),
+                          onChangeEnd: (_) => save(),
+                        ),
                       ),
                     ),
-                  ),
-                  setting(
-                    'Loop groups',
-                    lang.notes?.loopHint,
-                    check(loopGroups, (v) => loopGroups = v),
-                  ),
-                  widthSetting(index: true),
-                  widthSetting(index: false),
-                  setting(
-                    'Folders',
-                    lang.notes?.foldersSettingsHint,
-                    action('Manage  ↗', manageLibrary),
-                  ),
-                ]),
-                group('Motion', lang.notes?.motionHint, [
-                  setting(
-                    'Refresh rate',
-                    lang.notes?.rateHint,
-                    action(
-                      display.hz == 0 ? 'Auto  ⌄' : '${display.hz} Hz  ⌄',
-                      chooseRefreshRate,
+                    setting(
+                      'Loop groups',
+                      lang.notes?.loopHint,
+                      check(loopGroups, (v) => loopGroups = v),
                     ),
-                  ),
-                  setting(
-                    'Navigation speed',
-                    _withValue(
-                      lang.notes?.navigationHint,
-                      '${m.speed.toStringAsFixed(2)}×',
+                    widthSetting(index: true),
+                    widthSetting(index: false),
+                    setting(
+                      'Folders',
+                      lang.notes?.foldersSettingsHint,
+                      action('Manage  ↗', manageLibrary),
                     ),
-                    SizedBox(
-                      width: 145,
-                      child: Slider(
-                        min: .75,
-                        max: 2,
-                        divisions: 5,
-                        value: m.speed,
-                        activeColor: ink,
-                        onChanged: (v) => updateView(() => m.speed = v),
-                        onChangeEnd: (_) => save(),
+                  ],
+                ),
+                group(
+                  'Motion',
+                  lang.notes?.motionHint,
+                  () => [
+                    setting(
+                      'Refresh rate',
+                      lang.notes?.rateHint,
+                      action(
+                        display.hz == 0 ? 'Auto  ⌄' : '${display.hz} Hz  ⌄',
+                        chooseRefreshRate,
                       ),
                     ),
-                  ),
-                  setting(
-                    'Home gestures',
-                    swapGestures
-                        ? lang.notes?.indexUpHint
-                        : lang.notes?.todayUpHint,
-                    action(
-                      'Swap  ⇄',
-                      () => change(() => swapGestures = !swapGestures),
+                    setting(
+                      'Navigation speed',
+                      _withValue(
+                        lang.notes?.navigationHint,
+                        '${m.speed.toStringAsFixed(2)}×',
+                      ),
+                      SizedBox(
+                        width: 145,
+                        child: Slider(
+                          min: .75,
+                          max: 2,
+                          divisions: 5,
+                          value: m.speed,
+                          activeColor: ink,
+                          onChanged: (v) => updateView(() => m.speed = v),
+                          onChangeEnd: (_) => save(),
+                        ),
+                      ),
                     ),
-                  ),
-                  setting(
-                    'Swipe left to switch',
-                    lang.notes?.characterSwipeHint,
-                    check(
-                      m.swipeCharacter,
-                      (value) => m.swipeCharacter = value,
+                    setting(
+                      'Home gestures',
+                      swapGestures
+                          ? lang.notes?.indexUpHint
+                          : lang.notes?.todayUpHint,
+                      action(
+                        'Swap  ⇄',
+                        () => change(() => swapGestures = !swapGestures),
+                      ),
                     ),
-                  ),
-                  setting(
-                    'Direct switch',
-                    lang.notes?.switchHint,
-                    check(directSwitch, (v) => directSwitch = v),
-                  ),
-                ]),
-                group('Wallpaper', lang.notes?.wallpaperHint, [
-                  setting(
-                    'Live wallpaper',
-                    lang.notes?.liveWallpaperHint,
-                    action(
-                      'Preview  ↗',
-                      () => systemAction(LauncherHost.openLiveWallpaper),
+                    setting(
+                      'Swipe left to switch',
+                      lang.notes?.characterSwipeHint,
+                      check(
+                        m.swipeCharacter,
+                        (value) => m.swipeCharacter = value,
+                      ),
                     ),
-                  ),
-                  setting(
-                    'Parallax',
-                    lang.notes?.parallaxHint,
-                    slider(m.amount, (v) => m.amount = v),
-                  ),
-                  setting(
-                    'Sensor rate  /  Hz',
-                    lang.notes?.samplingHint,
-                    SizedBox(
-                      width: 181,
-                      child: row([
-                        for (final hz in Motion.rates)
-                          Semantics(
-                            label: '$hz Hz',
-                            selected: m.sensorHz == hz,
-                            button: true,
-                            child: tap(
-                              () => change(() => m.sensorHz = hz),
-                              SizedBox(
-                                width: 35,
-                                height: 46,
-                                child: Center(
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      border: Border(
-                                        bottom: BorderSide(
-                                          color: m.sensorHz == hz
-                                              ? rose
-                                              : Colors.transparent,
-                                          width: 2,
+                    setting(
+                      'Direct switch',
+                      lang.notes?.switchHint,
+                      check(directSwitch, (v) => directSwitch = v),
+                    ),
+                  ],
+                ),
+                group(
+                  'Wallpaper',
+                  lang.notes?.wallpaperHint,
+                  () => [
+                    setting(
+                      'Live wallpaper',
+                      lang.notes?.liveWallpaperHint,
+                      action(
+                        'Preview  ↗',
+                        () => systemAction(LauncherHost.openLiveWallpaper),
+                      ),
+                    ),
+                    setting(
+                      'Parallax',
+                      lang.notes?.parallaxHint,
+                      slider(m.amount, (v) => m.amount = v),
+                    ),
+                    setting(
+                      'Sensor rate  /  Hz',
+                      lang.notes?.samplingHint,
+                      SizedBox(
+                        width: 181,
+                        child: row([
+                          for (final hz in Motion.rates)
+                            Semantics(
+                              label: '$hz Hz',
+                              selected: m.sensorHz == hz,
+                              button: true,
+                              child: tap(
+                                () => change(() => m.sensorHz = hz),
+                                SizedBox(
+                                  width: 35,
+                                  height: 46,
+                                  child: Center(
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        border: Border(
+                                          bottom: BorderSide(
+                                            color: m.sensorHz == hz
+                                                ? rose
+                                                : Colors.transparent,
+                                            width: 2,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                    child: txt(
-                                      '$hz',
-                                      16,
-                                      false,
-                                      m.sensorHz == hz ? rose : ink,
+                                      child: txt(
+                                        '$hz',
+                                        16,
+                                        false,
+                                        m.sensorHz == hz ? rose : ink,
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                      ]),
-                    ),
-                  ),
-                  if (!m.botan) ...[
-                    setting(
-                      'Canopy density',
-                      _withValue(
-                        lang.notes?.canopyHint,
-                        '${(m.canopy * 100).round()}%',
+                        ]),
                       ),
-                      slider(m.canopy, (v) => m.canopy = v),
+                    ),
+                    if (!m.botan) ...[
+                      setting(
+                        'Canopy density',
+                        _withValue(
+                          lang.notes?.canopyHint,
+                          '${(m.canopy * 100).round()}%',
+                        ),
+                        slider(m.canopy, (v) => m.canopy = v),
+                      ),
+                      setting(
+                        'Sunlight',
+                        lang.notes?.sunHint,
+                        slider((m.sun + 1) / 2, (v) => m.sun = v * 2 - 1),
+                      ),
+                      setting(
+                        'Cast shadows',
+                        lang.notes?.shadowsHint,
+                        check(m.shadows, (v) => m.shadows = v),
+                      ),
+                    ],
+                    setting(
+                      m.botan ? 'Focus on Botan' : 'Focus on blossoms',
+                      m.botan
+                          ? lang.notes?.botanFocusHint
+                          : lang.notes?.focusHint,
+                      check(m.near, (v) => m.near = v),
                     ),
                     setting(
-                      'Sunlight',
-                      lang.notes?.sunHint,
-                      slider((m.sun + 1) / 2, (v) => m.sun = v * 2 - 1),
-                    ),
-                    setting(
-                      'Cast shadows',
-                      lang.notes?.shadowsHint,
-                      check(m.shadows, (v) => m.shadows = v),
+                      'Tap to toggle focus',
+                      lang.notes?.tapFocusHint,
+                      check(tapToFocus, (v) => tapToFocus = v),
                     ),
                   ],
-                  setting(
-                    'Focus on blossoms',
-                    lang.notes?.focusHint,
-                    check(m.near, (v) => m.near = v),
-                  ),
-                ]),
-                group('Today', lang.notes?.todayHint, [
-                  setting(
-                    'Widget order',
-                    lang.notes?.widgetOrderHint,
-                    action('Manage  ↗', sortCards),
-                  ),
-                ]),
+                ),
+                group(
+                  'Today',
+                  lang.notes?.todayHint,
+                  () => [
+                    setting(
+                      'Widget order',
+                      lang.notes?.widgetOrderHint,
+                      action('Manage  ↗', sortCards),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -459,6 +487,7 @@ extension Edition on _HomeState {
                   h12 = false;
                   icons = false;
                   m.near = false;
+                  tapToFocus = true;
                   m.sun = .22;
                   m.restoreArtwork(const {});
                   palette.restore(const {});

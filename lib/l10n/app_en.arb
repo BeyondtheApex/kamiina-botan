@@ -61,6 +61,8 @@
   "findApp": "Find an app",
   "findAppOrFolder": "Find an app or folder",
   "focusHint": "Focus on the foreground",
+  "botanFocusHint": "Blur the background behind Botan",
+  "tapFocusHint": "Tap the artwork to toggle depth of field",
   "folder": "Folder",
   "folderName": "Folder name",
   "folders": "Folders",

@@ -75,75 +75,81 @@ extension EditionColors on _HomeState {
       );
     }
 
-    return group('Colors', lang.notes?.colorsHint, [
-      setting('Ibuki', null, swatch(false, 'Ibuki')),
-      setting('Botan', null, swatch(true, 'Botan')),
-      setting(
-        'Theme style',
-        lang.notes?.styleHint,
-        PopupMenuButton<WallpaperThemeStyle>(
-          onSelected: (style) => change(() => palette.style = style),
-          itemBuilder: (_) => [
-            for (final entry in styles.entries)
-              CheckedPopupMenuItem(
-                value: entry.key,
-                checked: entry.key == palette.style,
-                child: Text(entry.value),
-              ),
-          ],
-          child: SizedBox(
-            height: 46,
-            child: Center(child: txt('${styles[palette.style]}  ⌄', 16, true)),
-          ),
-        ),
-      ),
-      line(),
-      Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Semantics(
-          button: true,
-          child: tap(
-            () => applyColors(manual: true),
-            Container(
-              alignment: Alignment.center,
-              height: 44,
-              color: ink,
-              child: txt(
-                'Apply now  ·  ${m.botan ? "Botan" : "Ibuki"}',
-                17,
-                true,
-                paper,
+    return group(
+      'Colors',
+      lang.notes?.colorsHint,
+      () => [
+        setting('Ibuki', null, swatch(false, 'Ibuki')),
+        setting('Botan', null, swatch(true, 'Botan')),
+        setting(
+          'Theme style',
+          lang.notes?.styleHint,
+          PopupMenuButton<WallpaperThemeStyle>(
+            onSelected: (style) => change(() => palette.style = style),
+            itemBuilder: (_) => [
+              for (final entry in styles.entries)
+                CheckedPopupMenuItem(
+                  value: entry.key,
+                  checked: entry.key == palette.style,
+                  child: Text(entry.value),
+                ),
+            ],
+            child: SizedBox(
+              height: 46,
+              child: Center(
+                child: txt('${styles[palette.style]}  ⌄', 16, true),
               ),
             ),
           ),
         ),
-      ),
-      line(),
-      Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  txt('Sync on switch', 18),
-                  if (lang.notes case final notes?)
-                    Text(
-                      notes.syncColorsHint,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Color(0xff617578),
+        line(),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Semantics(
+            button: true,
+            child: tap(
+              () => applyColors(manual: true),
+              Container(
+                alignment: Alignment.center,
+                height: 44,
+                color: ink,
+                child: txt(
+                  'Apply now  ·  ${m.botan ? "Botan" : "Ibuki"}',
+                  17,
+                  true,
+                  paper,
+                ),
+              ),
+            ),
+          ),
+        ),
+        line(),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    txt('Sync on switch', 18),
+                    if (lang.notes case final notes?)
+                      Text(
+                        notes.syncColorsHint,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xff617578),
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            check(palette.sync, (value) => palette.sync = value),
-          ],
+              check(palette.sync, (value) => palette.sync = value),
+            ],
+          ),
         ),
-      ),
-    ]);
+      ],
+    );
   }
 }
 

@@ -110,7 +110,11 @@ class River extends StatelessWidget {
     final slide = CharacterSlide(
       motion,
       (botan) => _Scene(motion, detail, botan),
-      viewportPixels: detail ? null : View.of(context).physicalSize.width,
+      viewportPixels: detail
+          ? null
+          : motion.wallpaper
+          ? View.of(context).physicalSize.shortestSide
+          : View.of(context).physicalSize.width,
     );
     // One opaque sheet spans the surface even between fractional slide frames.
     return detail ? slide : ColoredBox(color: paper, child: slide);
@@ -365,9 +369,10 @@ class _PaintRiver extends CustomPainter {
       );
       canvas.transform(perspective.storage);
       canvas.translate(-ox, -oy);
+      // Botan's mossy rock and character share the focus plane (3 and 4).
       final blur = m.near
           ? (botan
-                ? const [2.4, 2.1, 1.8, 1.4, 1.4, 0.0][i]
+                ? const [2.4, 2.1, 1.8, 0.0, 0.0, 0.0][i]
                 : const [2.4, 1.8, 1.65, 0.0][i])
           : 0.0;
       final paint = Paint()..filterQuality = FilterQuality.low;
@@ -508,5 +513,20 @@ class _WallState extends State<FolioWallpaper> with TickerProviderStateMixin {
   }
 
   @override
-  Widget build(BuildContext context) => River(motion);
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final landscape = constraints.maxWidth > constraints.maxHeight;
+      return ValueListenableBuilder<int>(
+        valueListenable: motion.displayRotation,
+        child: River(motion),
+        builder: (context, rotation, child) {
+          // Keep the portrait launcher's physical composition when Recents
+          // gives the wallpaper a rotated buffer. Size and rotation can
+          // change in either order, so never turn an already portrait buffer.
+          final turns = landscape ? (rotation == 3 ? 1 : -1) : 0;
+          return RotatedBox(quarterTurns: turns, child: child);
+        },
+      );
+    },
+  );
 }

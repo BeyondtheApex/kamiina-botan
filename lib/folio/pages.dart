@@ -265,7 +265,7 @@ extension Pages on _HomeState {
       txt('01 / $number', 13, true, rose),
     ],
   );
-  Widget overlay(Framing f) {
+  Widget overlay(Framing f, Widget editionPanel) {
     final page = f.switching
         ? (f.mix < .5 ? PageId.drawer : PageId.search)
         : m.page;
@@ -311,7 +311,7 @@ extension Pages on _HomeState {
                     PageId.drawer => indexPage(),
                     PageId.search => searchPage(),
                     PageId.today => today(),
-                    _ => edition(),
+                    _ => editionPanel,
                   },
                 ),
               ),
@@ -390,9 +390,11 @@ extension Pages on _HomeState {
     void toggleFolder(_Folder f) => updateView(
       () => openSearchFolder = openSearchFolder == f.id ? null : f.id,
     );
-    final navigation = cap('B', index: fromIndex);
-    final heading = title('Search', 48);
-    final content = <Widget>[
+    final header = <Widget>[
+      cap('B', index: fromIndex),
+      gap(45),
+      title('Search', 48),
+      gap(32),
       TextField(
         controller: input,
         focusNode: focus,
@@ -421,50 +423,52 @@ extension Pages on _HomeState {
         txt(term.isEmpty ? 'Recent' : 'Matches', 16, true, rose),
         txt(found.length.toString().padLeft(2, '0'), 15, true, rose),
       ]),
-      Expanded(
-        child: ListView(
-          padding: EdgeInsets.zero,
-          children: [
-            for (final e in found)
-              if (e is _Folder) ...[
-                folderRow(e, openSearchFolder == e.id, () => toggleFolder(e)),
-                AnimatedSize(
-                  duration: const Duration(milliseconds: 200),
-                  alignment: Alignment.topCenter,
-                  child: openSearchFolder == e.id
-                      ? folderContents(e)
-                      : const SizedBox.shrink(),
-                ),
-              ] else
-                item(e, search: true),
-            if (found.isEmpty) txt('No matching apps.', 17, true),
-          ],
-        ),
-      ),
-      line(),
-      action('All applications   ↗', () => go(PageId.drawer)),
     ];
-    final safeBottom = bottom.clamp(20.0, 38.0);
-    // Follow each IME frame directly. Keep the field, results and application
-    // lookup outside this builder so only the surrounding spacing changes.
-    return Builder(
-      builder: (context) {
-        final ime = MediaQuery.viewInsetsOf(context).bottom * unit;
-        final compact = (ime / (pageHeight * .32)).clamp(0.0, 1.0);
-        return Padding(
-          padding: EdgeInsets.only(bottom: ime < safeBottom ? safeBottom : ime),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    final results = Column(
+      children: [
+        Expanded(
+          child: ListView(
+            padding: EdgeInsets.zero,
             children: [
-              navigation,
-              gap(45 * (1 - compact)),
-              heading,
-              gap(32 - 27 * compact),
-              ...content,
+              for (final e in found)
+                if (e is _Folder) ...[
+                  folderRow(e, openSearchFolder == e.id, () => toggleFolder(e)),
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 200),
+                    alignment: Alignment.topCenter,
+                    child: openSearchFolder == e.id
+                        ? folderContents(e)
+                        : const SizedBox.shrink(),
+                  ),
+                ] else
+                  item(e, search: true),
+              if (found.isEmpty) txt('No matching apps.', 17, true),
             ],
           ),
-        );
-      },
+        ),
+        line(),
+        action('All applications   ↗', () => go(PageId.drawer)),
+      ],
+    );
+    final safeBottom = bottom.clamp(20.0, 38.0);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ...header,
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final ime = MediaQuery.viewInsetsOf(context).bottom * unit;
+              // Leave room for the divider and action even with a very tall IME.
+              final padding = ime.clamp(safeBottom, constraints.maxHeight - 43);
+              return Padding(
+                padding: EdgeInsets.only(bottom: padding),
+                child: results,
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }

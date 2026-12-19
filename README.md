@@ -1,5 +1,7 @@
 # Folio 01B
 
+[桌面开发经验与复用边界](docs/desktop-engineering.md) 记录 Android 宿主与壁纸同步、Dart UI 性能优化、复测方法和后续 Dart 包的接口建议。
+
 这是本地私有主题仓库。主题图像含商业动画素材，工作记录含设备截图与日志。发布前请单独核对授权与隐私。
 
 - `lib/`、`assets/`、`launcher.json`、`l10n.yaml`、`pubspec.yaml` 和锁文件构成默认 Flutter 桌面和动态壁纸。

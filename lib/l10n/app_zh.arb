@@ -61,6 +61,8 @@
   "findApp": "搜索应用",
   "findAppOrFolder": "搜索应用或文件夹",
   "focusHint": "前景对焦",
+  "botanFocusHint": "虚化人物身后的背景",
+  "tapFocusHint": "点击画面切换景深",
   "folder": "文件夹",
   "folderName": "文件夹名称",
   "folders": "文件夹",

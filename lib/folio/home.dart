@@ -98,6 +98,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
   Timer? clock;
   _ShortcutLayout layout = _ShortcutLayout.columns;
   bool showCredit = true,
+      tapToFocus = true,
       icons = false,
       h12 = false,
       fromIndex = false,
@@ -255,6 +256,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
         directSwitch = a['directSwitch'] as bool? ?? true;
         m.speed = (a['speed'] as num?)?.toDouble().clamp(.75, 2) ?? 1.25;
         m.near = a['near'];
+        tapToFocus = a['tapToFocus'] != false;
         m.shadows = a['shadow'];
         m.sun = a['sun'];
         m.amount = a['amount'];
@@ -297,6 +299,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
           'speed': m.speed,
           'refreshHz': display.hz,
           'near': m.near,
+          'tapToFocus': tapToFocus,
           'shadow': m.shadows,
           'amount': m.amount,
           'sensorHz': m.sensorHz,
@@ -332,18 +335,14 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
     if (m.changingCharacter) {
       dragging = null;
       next = null;
-      m.settle(m.running ? m.target : 0);
+      if (!m.running) m.settle(0);
       return;
-    }
-    if (m.page == PageId.switching) {
-      m.page = m.position < .5 ? PageId.drawer : PageId.search;
-      m.position = 1;
     }
     next = null;
     focus.unfocus();
     requestKeyboard = false;
     fromIndex = false;
-    m.settle(0);
+    m.closePanel();
   }
 
   void go(PageId target) {
@@ -422,13 +421,12 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
     dragging = null;
     // Use screen coordinates before the paper transform. A vertical edge
     // scrub is orthogonal to Android's horizontal back gesture.
-    final media = MediaQuery.of(context);
-    final bounds = media.systemGestureInsets;
+    final bounds = MediaQuery.systemGestureInsetsOf(context);
+    final size = MediaQuery.sizeOf(context);
     final start = details.globalPosition;
     if (vertical
-        ? start.dy < bounds.top || start.dy >= media.size.height - bounds.bottom
-        : start.dx < bounds.left ||
-              start.dx >= media.size.width - bounds.right) {
+        ? start.dy < bounds.top || start.dy >= size.height - bounds.bottom
+        : start.dx < bounds.left || start.dx >= size.width - bounds.right) {
       return;
     }
     if (m.changingCharacter && !vertical) {
@@ -670,7 +668,10 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
       resizeToAvoidBottomInset: false,
       body: AnimatedBuilder(
         animation: m,
-        builder: (context, _) {
+        // Only the sheet's position and opacity depend on the transition.
+        // Build settings when mounted or edited, including during a reversal.
+        child: Builder(builder: (_) => RepaintBoundary(child: edition())),
+        builder: (context, editionPanel) {
           final f = Framing(m);
           return PopScope(
             canPop: false,
@@ -786,9 +787,10 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
                                   ),
                                 ),
                               ),
-                              if (m.page == PageId.home ||
-                                  m.page == PageId.drawer ||
-                                  m.page == PageId.edition)
+                              if (m.page == PageId.drawer ||
+                                  (tapToFocus &&
+                                      (m.page == PageId.home ||
+                                          m.page == PageId.edition)))
                                 Positioned.fromRect(
                                   rect: f.main,
                                   child: tap(() {
@@ -800,7 +802,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
                                   }, const SizedBox.expand()),
                                 ),
                               if (m.page != PageId.home && !m.changingCharacter)
-                                overlay(f),
+                                overlay(f, editionPanel!),
                               if (m.changingCharacter)
                                 Positioned.fill(
                                   child: Listener(

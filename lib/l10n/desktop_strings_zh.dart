@@ -193,6 +193,12 @@ class DesktopStringsZh extends DesktopStrings {
   String get focusHint => '前景对焦';
 
   @override
+  String get botanFocusHint => '虚化人物身后的背景';
+
+  @override
+  String get tapFocusHint => '点击画面切换景深';
+
+  @override
   String get folder => '文件夹';
 
   @override

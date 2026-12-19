@@ -196,6 +196,12 @@ class DesktopStringsEn extends DesktopStrings {
   String get focusHint => 'Focus on the foreground';
 
   @override
+  String get botanFocusHint => 'Blur the background behind Botan';
+
+  @override
+  String get tapFocusHint => 'Tap the artwork to toggle depth of field';
+
+  @override
   String get folder => 'Folder';
 
   @override
