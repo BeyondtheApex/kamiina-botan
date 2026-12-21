@@ -1,5 +1,7 @@
 # Folio 01B
 
+[性能自检](docs/performance-check.md) 提供一键检查和真机复测步骤。[优化案例清单](docs/performance-cases.md) 记录已采用的做法、资源开销和实测结果。
+
 [桌面开发经验与复用边界](docs/desktop-engineering.md) 记录 Android 宿主与壁纸同步、Dart UI 性能优化、复测方法和后续 Dart 包的接口建议。
 
 [桌面设计工作流经验与可复用资产](work/readme.md) 收录 AI 辅助设计过程中保留的样本和制作经验。

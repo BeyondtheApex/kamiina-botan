@@ -108,18 +108,19 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
   bool _zero = true;
   late final _lease = SensorLease<SensorSample>(
     wallpaper: wallpaper,
-    watch: LauncherSensors.watch,
+    watch: (type, {required hz}) =>
+        LauncherSensors.watch(type, hz: hz, adaptive: true),
     onSample: _sample,
     onReset: _resetPose,
     onError: (error) => debugPrint('FOLIO sensor $error'),
   );
   final listeners = <StreamSubscription>[];
   static final _topic = LayerTopic<Float64List>(
-    'folio01b.state.v7',
+    'folio01b.state.v8',
     LayerCodec((s) => s, (v) => v as Float64List),
   );
   static final _ready = LayerTopic<bool>(
-    'folio01b.ready.v7',
+    'folio01b.ready.v8',
     LayerCodec((s) => s, (v) => v == true),
   );
   LayerSession? _link;
@@ -129,6 +130,27 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
   int began = 0, duration = 0;
   bool get running => duration != 0;
   int get now => _clock.nowUs;
+  int get _frameUs => _clock.shared ? LayerClock.frameUs(now) : now;
+  LayerFrames get _frames => (
+    schedule: SchedulerBinding.instance.scheduleFrameCallback,
+    cancel: SchedulerBinding.instance.cancelFrameCallbackWithId,
+  );
+  late final _dragFrames = FramePump(
+    frames: _frames,
+    sample: (dirty) {
+      if (dirty) notifyListeners();
+      return dirty;
+    },
+  );
+
+  Future<void> _calibrate() async {
+    if (!LauncherHost.available || !_clock.shared || LayerClock.stepped) return;
+    try {
+      await LayerClock.calibrate();
+    } catch (error) {
+      debugPrint('FOLIO frame clock $error');
+    }
+  }
 
   static const rates = [15, 30, 60, 90, 120];
   static const defaultHz = 30;
@@ -253,8 +275,19 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
 
   // Publish at most one segment per vsync. Intermediate frames only repaint
   // the images. Both surfaces sample the same line in CLOCK_BOOTTIME.
+  static const fadeFactor = 1.65;
+  bool get _covered =>
+      wallpaper &&
+      paired &&
+      (page == PageId.today || page == PageId.search) &&
+      position * fadeFactor >= 1;
+
   void _frame() {
     if (!visible) return;
+    if (_covered) {
+      poseTick.stop();
+      return;
+    }
     final pending = _pending;
     if (pending != null) {
       _pending = null;
@@ -264,7 +297,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
       _span = (1100000 / sensorHz).round().clamp(18000, 75000);
       _send();
     }
-    final elapsed = now - _at;
+    final elapsed = _frameUs - _at;
     tilt.value = interpolatePose(_from, _to, elapsed, _span);
     if (elapsed >= _span || _from == _to) {
       poseTick.stop();
@@ -301,6 +334,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _connect() async {
+    unawaited(_calibrate());
     final ipc = LayerIpc.instance;
     if (wallpaper) {
       listeners.add(
@@ -335,9 +369,14 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
       snapshot: wallpaper ? null : _snapshot,
       publish: wallpaper ? null : _topic.emit,
       messages: wallpaper ? _topic.watch() : null,
+      frames: wallpaper ? _frames : null,
+      continuous: wallpaper
+          ? null
+          : () => _dragFrames.active && !LayerClock.stepped,
       valid: _valid,
       receive: wallpaper ? _accept : null,
     );
+    link.setVisible(visible);
     var shared = false;
     try {
       final info = await LayerBuffer.capabilities();
@@ -354,7 +393,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<LayerPort> _openBuffer(bool shared, int bytes) async {
     final b = await LayerBuffer.open(
-      name: 'folio01b.camera.v7',
+      name: 'folio01b.camera.v8',
       writer: LayerRole.launcher,
       recordBytes: bytes,
       transport: shared ? LayerTransport.shared : LayerTransport.binary,
@@ -364,6 +403,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
       online: () => b.state == LayerConnection.online,
       connections: b.connection.map((s) => s == LayerConnection.online),
       changes: b.changes,
+      setPolling: b.shared && !b.isWriter ? b.setFramePolling : null,
       read: () => b.readInto(input).updated ? input : null,
       write: (packet) => b.write(packet) > 0,
       close: b.close,
@@ -439,8 +479,10 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     _to = Offset(a[12], a[13]);
     _span = a[15].toInt();
     _at = synchronized && (now - a[14]).abs() < 10000000 ? a[14].toInt() : now;
-    _frame();
-    if (!changed) return;
+    if (!changed) {
+      _frame();
+      return;
+    }
     page = route;
     position = a[1].clamp(0, 2);
     start = a[2];
@@ -456,6 +498,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     canopy = a[19];
     near = a[10].toInt().isOdd;
     shadows = a[10] >= 2;
+    _frame();
     _advance();
   }
 
@@ -467,29 +510,27 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Float64List _snapshot() {
-    payload.setAll(0, [
-      page.index.toDouble(),
-      position,
-      start,
-      target,
-      began.toDouble(),
-      duration.toDouble(),
-      _from.dx,
-      _from.dy,
-      amount,
-      sun,
-      (near ? 1.0 : 0) + (shadows ? 2 : 0),
-      visible ? 1.0 : 0,
-      _to.dx,
-      _to.dy,
-      _at.toDouble(),
-      _span.toDouble(),
-      indexSplit,
-      searchSplit,
-      botan ? 1.0 : 0.0,
-      canopy,
-      swipeCharacter ? 1.0 : 0.0,
-    ]);
+    payload[0] = page.index.toDouble();
+    payload[1] = position;
+    payload[2] = start;
+    payload[3] = target;
+    payload[4] = began.toDouble();
+    payload[5] = duration.toDouble();
+    payload[6] = _from.dx;
+    payload[7] = _from.dy;
+    payload[8] = amount;
+    payload[9] = sun;
+    payload[10] = (near ? 1.0 : 0) + (shadows ? 2 : 0);
+    payload[11] = visible ? 1.0 : 0;
+    payload[12] = _to.dx;
+    payload[13] = _to.dy;
+    payload[14] = _at.toDouble();
+    payload[15] = _span.toDouble();
+    payload[16] = indexSplit;
+    payload[17] = searchSplit;
+    payload[18] = botan ? 1.0 : 0.0;
+    payload[19] = canopy;
+    payload[20] = swipeCharacter ? 1.0 : 0.0;
     return payload;
   }
 
@@ -501,8 +542,9 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
 
   void _advance() {
     if (!visible) return;
+    final wasCovered = _covered;
     if (running) {
-      final t = ((now - began) / duration).clamp(0.0, 1.0), u = 1 - t;
+      final t = ((_frameUs - began) / duration).clamp(0.0, 1.0), u = 1 - t;
       position = start + (target - start) * (1 - u * u * u * (1 + 1.5 * t));
       if (t >= 1) {
         duration = 0;
@@ -522,21 +564,40 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
         if (!wallpaper) debugPrint('FOLIO settled ${page.name} $position');
       }
     }
-    if (running && !tick.isActive) tick.start();
-    if (!running && tick.isActive) tick.stop();
+    // Once fully covered, the paired writer will deliver the final state
+    // or the reversal. Keep ticking on the way back to reveal on time.
+    final animate = running && !(_covered && target >= position);
+    if (animate && !tick.isActive) tick.start();
+    if (!animate && tick.isActive) tick.stop();
+    if (wasCovered && !_covered) _frame();
     notifyListeners();
     if (!wallpaper && (!running || _link?.buffered != true || !_clock.shared))
       _send();
   }
 
+  // Publish the freshest position immediately for the other surface. Local
+  // observers run at most once per frame. Release sees even an unpainted move.
+  void dragTo(PageId route, double value) {
+    if (!visible || LayerClock.stepped) return jump(route, value);
+    if (!running && route == page && position == value) return;
+    _positionAt(route, value);
+    _dragFrames.wake();
+    _send(force: true);
+  }
+
   void jump(PageId route, double value) {
+    _dragFrames.stop();
+    _positionAt(route, value);
+    refresh();
+  }
+
+  void _positionAt(PageId route, double value) {
     _cancelHome();
     tick.stop();
     duration = 0;
     page = route;
     position = value;
     target = value;
-    refresh();
   }
 
   void switchPanel(PageId destination) {
@@ -567,6 +628,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _resetPanel() {
+    _dragFrames.stop();
     tick.stop();
     page = PageId.home;
     start = target = position = 0;
@@ -588,6 +650,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _animate(double value) {
+    _dragFrames.stop();
     start = position;
     target = value;
     began = now;
@@ -620,6 +683,9 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     if (_dead || visible == v) return;
     if (!v && !wallpaper && changingCharacter && !running) settle(0);
     visible = v;
+    if (!v) _dragFrames.stop();
+    _link?.setVisible(v);
+    if (v) unawaited(_calibrate());
     if (!wallpaper) _home.setVisible(v);
     if (v) {
       _sense();
@@ -649,6 +715,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _dragFrames.stop();
     _dead = true;
     WidgetsBinding.instance.removeObserver(this);
     session.dispose();

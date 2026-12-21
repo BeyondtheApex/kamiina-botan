@@ -536,16 +536,16 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
     }
     if (a == PageId.character) {
       if (_vertical) return;
-      m.jump(a, (base - drag / span(a)).clamp(0.0, 1.0));
+      m.dragTo(a, (base - drag / span(a)).clamp(0.0, 1.0));
       return;
     }
     if (_closeToday) {
-      m.jump(a, base * (1 + drag / span(a)).clamp(0.0, 1.0));
+      m.dragTo(a, base * (1 + drag / span(a)).clamp(0.0, 1.0));
       return;
     }
     final max = a == PageId.today && base >= .99 ? 2.0 : 1.0;
     final min = base >= 1.99 ? 1.0 : 0.0;
-    m.jump(a, (base + sign(a) * drag / span(a)).clamp(min, max));
+    m.dragTo(a, (base + sign(a) * drag / span(a)).clamp(min, max));
   }
 
   void end(DragEndDetails? details) {
@@ -664,6 +664,9 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
         });
     }
     unit = pageHeight / MediaQuery.sizeOf(context).height;
+    // CharacterSlide listens to motion itself. Keep the outer layout fixed
+    // for a drag, but let a wallpaper handoff replace the local scene.
+    ({bool local, Widget layout})? slide;
     return Scaffold(
       resizeToAvoidBottomInset: false,
       body: AnimatedBuilder(
@@ -672,8 +675,14 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
         // Build settings when mounted or edited, including during a reversal.
         child: Builder(builder: (_) => RepaintBoundary(child: edition())),
         builder: (context, editionPanel) {
+          final current = slide;
+          if (m.changingCharacter &&
+              current != null &&
+              current.local == m.localRiver) {
+            return current.layout;
+          }
           final f = Framing(m);
-          return PopScope(
+          final layout = PopScope(
             canPop: false,
             onPopInvokedWithResult: (pop, _) {
               if (!pop && m.page != PageId.home) back();
@@ -822,6 +831,10 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
               ],
             ),
           );
+          slide = m.changingCharacter
+              ? (local: m.localRiver, layout: layout)
+              : null;
+          return layout;
         },
       ),
     );

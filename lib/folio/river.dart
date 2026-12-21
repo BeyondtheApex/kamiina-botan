@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:launcher_sdk/astc.dart';
 
 import 'motion.dart';
 
@@ -59,6 +61,7 @@ class Framing {
           285.2 + (pageHeight - 285.2) * s,
         );
   double get shelf => pageHeight * (1 - w) + 411 * w - 255 * extra;
+  double get shelfHeight => pageHeight - 411 + 255 * extra;
   Rect get detail => Rect.fromLTWH(
     0,
     743.667 * (1 - w),
@@ -80,7 +83,7 @@ class Framing {
       math.min(shelf, edition),
     ),
   );
-  double get fade => switching ? 0 : ((s + w) * 1.65).clamp(0, 1);
+  double get fade => switching ? 0 : ((s + w) * Motion.fadeFactor).clamp(0, 1);
   Rect get river => scene(false);
   Rect scene(bool botan) {
     if (botan) {
@@ -182,6 +185,9 @@ class _Scene extends StatefulWidget {
 
 class _Lighting {
   final _cache = <int, ui.Image>{};
+  final _focused =
+      <int, ({ui.Image source, (double, double)? light, ui.Image image})>{};
+  int generation = 0;
   (double, double)? _light;
   ui.Image obtain(
     int index,
@@ -189,27 +195,110 @@ class _Lighting {
     ui.Image Function() render,
   ) {
     if (_light != light) {
-      dispose();
+      _clearShadows();
       _light = light;
     }
     return _cache.putIfAbsent(index, render);
   }
 
-  void dispose() {
+  // The background keeps its scale through Today and Search. Filter each
+  // layer once in its own coordinates, before applying the live parallax.
+  ui.Image focus(
+    int index,
+    ui.Image original,
+    (double, double)? light,
+    ui.Image Function(int) sourceFor,
+    int pixels,
+    double side,
+    double blur,
+  ) {
+    final entry = _focused[index];
+    if (entry != null) {
+      if (identical(entry.source, original) &&
+          entry.light == light &&
+          entry.image.width == pixels) {
+        return entry.image;
+      }
+      _focused.remove(index);
+      entry.image.dispose();
+    }
+    // Look up the final image before allocating a full-size shadow plane.
+    final source = sourceFor(index);
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder)..scale(pixels / side);
+    canvas.drawImageRect(
+      source,
+      Rect.fromLTWH(0, 0, source.width.toDouble(), source.height.toDouble()),
+      Rect.fromLTWH(0, 0, side, side),
+      Paint()
+        ..filterQuality = FilterQuality.low
+        ..imageFilter = ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+    );
+    final picture = recorder.endRecording();
+    try {
+      final image = picture.toImageSync(pixels, pixels);
+      _focused[index] = (source: original, light: light, image: image);
+      return image;
+    } finally {
+      picture.dispose();
+    }
+  }
+
+  void clearFocus() {
+    for (final entry in _focused.values) {
+      entry.image.dispose();
+    }
+    _focused.clear();
+  }
+
+  void _clearShadows() {
     for (final im in _cache.values) {
       im.dispose();
     }
     _cache.clear();
   }
+
+  void dispose() {
+    generation++;
+    clearFocus();
+    _clearShadows();
+  }
 }
 
-class _RiverState extends State<_Scene> {
+class _RiverState extends State<_Scene> with WidgetsBindingObserver {
   final lighting = _Lighting();
   Map<int, ui.Image> images = {};
+  Timer? _focusExpiry;
+  late bool _lastNear;
   @override
   void initState() {
     super.initState();
+    _lastNear = widget.motion.near;
+    WidgetsBinding.instance.addObserver(this);
     load(widget.botan);
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    _focusExpiry?.cancel();
+    _focusExpiry = null;
+    lighting.dispose();
+  }
+
+  @override
+  void didUpdateWidget(_Scene oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.motion.near) {
+      _focusExpiry?.cancel();
+      _focusExpiry = null;
+    } else if (_lastNear) {
+      _focusExpiry = Timer(const Duration(seconds: 3), () {
+        _focusExpiry = null;
+        if (mounted && !widget.motion.near) lighting.clearFocus();
+      });
+    }
+    _lastNear = widget.motion.near;
+    if (!widget.motion.shadows) lighting._clearShadows();
   }
 
   int _loadId = 0;
@@ -230,6 +319,21 @@ class _RiverState extends State<_Scene> {
       for (final i in ids) {
         if (!mounted || request != _loadId) return;
         final path = 'assets/folio/${next ? "botan" : "ibuki"}-$i.webp';
+        if (!widget.detail) {
+          try {
+            final compressed = await loadAstcImage(
+              path.replaceFirst('.webp', '.astc'),
+            );
+            if (compressed != null) {
+              fresh[i] = compressed;
+              if (i == 0) debugPrint('FOLIO ASTC loaded $path');
+              continue;
+            }
+            if (i == 0) debugPrint('FOLIO ASTC unavailable, using WebP');
+          } catch (error) {
+            debugPrint('FOLIO ASTC fallback $path $error');
+          }
+        }
         final bytes = await rootBundle.load(path);
         final codec = await ui.instantiateImageCodec(
           bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
@@ -265,6 +369,8 @@ class _RiverState extends State<_Scene> {
 
   @override
   void dispose() {
+    _focusExpiry?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     lighting.dispose();
     for (final im in images.values) {
       im.dispose();
@@ -272,31 +378,220 @@ class _RiverState extends State<_Scene> {
     super.dispose();
   }
 
+  // The visible scene fills its own cache during paint. Only prepare the
+  // other scene at rest, using the exact same sources and scale as paint.
+  bool get _warmStandby {
+    final m = widget.motion;
+    return m.near &&
+        m.swipeCharacter &&
+        widget.botan != m.botan &&
+        m.page == PageId.home &&
+        images.isNotEmpty;
+  }
+
   @override
-  Widget build(BuildContext context) => RepaintBoundary(
-    child: CustomPaint(
-      painter: _PaintRiver(
-        widget.motion,
-        widget.detail,
-        images,
-        lighting,
-        widget.botan,
-      ),
-      size: Size.infinite,
-    ),
-  );
+  Widget build(BuildContext context) {
+    final painter = _PaintRiver(
+      widget.motion,
+      widget.detail,
+      images,
+      lighting,
+      widget.botan,
+      View.of(context).devicePixelRatio,
+    );
+    if (_warmStandby) {
+      final generation = lighting.generation;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            !_warmStandby ||
+            generation != lighting.generation ||
+            painter.images != images) {
+          return;
+        }
+        final size = context.size;
+        if (size != null && !size.isEmpty) painter.warmFocus(size);
+      });
+    }
+    return RepaintBoundary(
+      child: CustomPaint(painter: painter, size: Size.infinite),
+    );
+  }
 }
 
 class _PaintRiver extends CustomPainter {
-  _PaintRiver(this.m, this.detail, this.images, this.lighting, this.botan)
-    : super(repaint: Listenable.merge([m, m.tilt]));
+  _PaintRiver(
+    this.m,
+    this.detail,
+    this.images,
+    this.lighting,
+    this.botan,
+    this.pixelRatio,
+  ) : _home = m.page == PageId.home || m.changingCharacter
+          ? (m.near, m.shadows, m.sun, m.canopy, m.amount, lighting.generation)
+          : null,
+      super(repaint: m.tilt);
+
+  // CharacterSlide rebuilds us on motion ticks. During a character drag
+  // only its translation changes. Tilt can still repaint independently.
+  final (bool, bool, double, double, double, int)? _home;
   final Motion m;
   final bool detail;
   final Map<int, ui.Image> images;
   final _Lighting lighting;
   final bool botan;
+  final double pixelRatio;
   @override
-  bool shouldRepaint(_PaintRiver old) => true;
+  bool shouldRepaint(_PaintRiver old) =>
+      _home == null ||
+      _home != old._home ||
+      m != old.m ||
+      detail != old.detail ||
+      botan != old.botan ||
+      images != old.images ||
+      lighting != old.lighting ||
+      pixelRatio != old.pixelRatio;
+
+  // For the detail strip only, keep a fixed blur in image space across
+  // Today. Use the midpoint of the two framing sizes as the reference.
+  // The sharp layers still sample their original 960 px images.
+  double _detailSide(double w) => botan ? 420 + 80 * w : 437 + 155 * w;
+
+  int _pixels(Size size, double side) => detail
+      ? 640
+      : (side * size.width * pixelRatio / 400).ceil().clamp(1, 1280);
+
+  double _blur(int i) => i >= 3
+      ? 0.0
+      : (botan ? const [2.4, 2.1, 1.8][i] : const [2.4, 1.8, 1.65][i]);
+
+  void warmFocus(Size size) {
+    final side = detail ? _detailSide(.5) : Framing(m).scene(botan).width;
+    final pixels = _pixels(size, side);
+    for (final i in images.keys) {
+      if (_blur(i) > 0) _focused(i, pixels, side);
+    }
+    // Standby only needs the finished layers for its next slide.
+    lighting._clearShadows();
+  }
+
+  (double, double)? _light(int i) =>
+      !botan && !detail && m.shadows && (i == 1 || i == 2)
+      ? (m.sun, m.canopy)
+      : null;
+
+  ui.Image _focused(int i, int pixels, double side) =>
+      lighting.focus(
+        i,
+        images[i]!,
+        _light(i),
+        _source,
+        pixels,
+        detail ? _detailSide(.5) : side,
+        // Tuned against the live detail filter on the phone. At 640 px
+        // the offscreen pass otherwise leaves distant foliage too sharp.
+        detail ? _blur(i) * 1.75 : _blur(i),
+      );
+
+  ui.Image _source(int i) {
+    final light = _light(i);
+    if (light == null) return images[i]!;
+    // Ibuki's receiving planes must include the shadows before defocus.
+    return lighting.obtain(i, light, () {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      final side = images[i]!.width.toDouble();
+      final tile = Rect.fromLTWH(0, 0, side, side);
+      final ox = side * .75, oy = side * .708;
+      void stamp(int source, Rect area, Paint brush) {
+        final image = images[source]!;
+        canvas.drawImageRect(
+          image,
+          Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+          area,
+          brush,
+        );
+      }
+
+      canvas.save();
+      stamp(i, tile, Paint());
+      // Both light masks come from the eyecatch. Keep the figure's
+      // mask in its local frame and move the pavement shadow farther.
+      final u = side / 1024;
+      final offset = (m.sun - .22) * u;
+      void shade(
+        int source,
+        Offset delta,
+        Color tint,
+        double opacity, {
+        double blur = 0,
+      }) {
+        final brush = Paint()
+          ..blendMode = BlendMode.srcATop
+          ..colorFilter = ColorFilter.mode(
+            tint.withValues(alpha: opacity),
+            BlendMode.srcIn,
+          );
+        if (blur > 0)
+          brush.imageFilter = ui.ImageFilter.blur(
+            sigmaX: blur * u,
+            sigmaY: blur * u,
+          );
+        stamp(source, tile.shift(delta), brush);
+      }
+
+      if (i == 1) {
+        shade(
+          4,
+          Offset(offset * 62, 0),
+          const Color(0xff3158a1),
+          .47 + .46 * m.canopy,
+        );
+        shade(
+          4,
+          Offset(offset * 62 + 15 * u, -29 * u),
+          const Color(0xff3666b7),
+          .48 * m.canopy,
+        );
+        canvas.save();
+        canvas.translate(ox, oy);
+        canvas.transform(
+          (Matrix4.identity()
+                ..setEntry(0, 0, .92)
+                ..setEntry(0, 1, -.26 - m.sun * .34)
+                ..setEntry(1, 1, .54))
+              .storage,
+        );
+        canvas.translate(-ox, -oy);
+        shade(2, Offset.zero, const Color(0xff264988), .56, blur: 2.2);
+        canvas.restore();
+      } else {
+        // Warm sun on the parka through the holes in the character matte.
+        canvas.saveLayer(tile, Paint()..blendMode = BlendMode.srcATop);
+        canvas.drawRect(
+          Rect.fromLTWH(693 * u, 390 * u, 160 * u, 145 * u),
+          Paint()..color = const Color(0xbff9ee97),
+        );
+        stamp(
+          5,
+          tile.shift(Offset(offset * 3, 3 * u)),
+          Paint()..blendMode = BlendMode.dstOut,
+        );
+        canvas.restore();
+        shade(
+          5,
+          Offset(offset * 3, 3 * u),
+          const Color(0xff232639),
+          .22 + .31 * m.canopy,
+        );
+      }
+      canvas.restore();
+      final picture = recorder.endRecording();
+      final result = picture.toImageSync(side.toInt(), side.toInt());
+      picture.dispose();
+      return result;
+    });
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final f = Framing(m);
@@ -318,14 +613,14 @@ class _PaintRiver extends CustomPainter {
               ? Rect.fromLTWH(
                   -243 + 196 * f.w,
                   -81 + 61 * f.w,
-                  420 + 80 * f.w,
-                  420 + 80 * f.w,
+                  _detailSide(f.w),
+                  _detailSide(f.w),
                 )
               : Rect.fromLTWH(
                   -47 - 11 * f.w,
                   -171 + 94 * f.w - 70 * f.extra,
-                  437 + 155 * f.w,
-                  437 + 155 * f.w,
+                  _detailSide(f.w),
+                  _detailSide(f.w),
                 )
         : f.scene(botan);
     final side = scene.width;
@@ -335,15 +630,14 @@ class _PaintRiver extends CustomPainter {
         ? (detail ? [0, 1, 2, 5] : [0, 1, 2, 3, 4, 5])
         : (detail ? [0, 3] : [0, 1, 2, 3]);
     final tile = Rect.fromLTWH(0, 0, side, side);
-    void stamp(int i, Rect rect, Paint paint) {
-      final im = images[i]!;
-      canvas.drawImageRect(
-        im,
-        Rect.fromLTWH(0, 0, im.width.toDouble(), im.height.toDouble()),
-        rect,
-        paint,
-      );
-    }
+    // Three main planes per character (up to 18.75 MiB each scene).
+    // Both detail strips together use four 640 px planes (6.25 MiB).
+    final reuseFocus =
+        m.near &&
+        (botan == m.botan || m.swipeCharacter || m.changingCharacter) &&
+        f.d == 0 &&
+        f.c == 0;
+    final pixels = _pixels(size, side);
 
     for (final i in layers) {
       final surface = botan ? i == 3 || i == 4 : i == 1 || i == 2;
@@ -369,126 +663,20 @@ class _PaintRiver extends CustomPainter {
       );
       canvas.transform(perspective.storage);
       canvas.translate(-ox, -oy);
-      // Botan's mossy rock and character share the focus plane (3 and 4).
-      final blur = m.near
-          ? (botan
-                ? const [2.4, 2.1, 1.8, 0.0, 0.0, 0.0][i]
-                : const [2.4, 1.8, 1.65, 0.0][i])
-          : 0.0;
+      final blur = m.near ? _blur(i) : 0.0;
       final paint = Paint()..filterQuality = FilterQuality.low;
-      if (blur > 0)
+      final image = reuseFocus && blur > 0
+          ? _focused(i, pixels, side)
+          : _source(i);
+      if (!reuseFocus && blur > 0) {
         paint.imageFilter = ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur);
-      if (!botan && !detail && m.shadows && (i == 1 || i == 2)) {
-        // Shadows live in the receiving plane's coordinates. Reuse them
-        // during head motion and zoom, invalidate when the light moves.
-        final lit = lighting.obtain(i, (m.sun, m.canopy), () {
-          final recorder = ui.PictureRecorder();
-          final canvas = Canvas(recorder);
-          final side = images[i]!.width.toDouble();
-          final tile = Rect.fromLTWH(0, 0, side, side);
-          final ox = side * fx, oy = side * fy;
-          void stamp(int source, Rect area, Paint brush) {
-            final image = images[source]!;
-            canvas.drawImageRect(
-              image,
-              Rect.fromLTWH(
-                0,
-                0,
-                image.width.toDouble(),
-                image.height.toDouble(),
-              ),
-              area,
-              brush,
-            );
-          }
-
-          canvas.save();
-          stamp(i, tile, Paint());
-          // Both light masks come from the eyecatch. Keep the figure's
-          // mask in its local frame and move the pavement shadow farther.
-          final u = side / 1024;
-          final offset = (m.sun - .22) * u;
-          void shade(
-            int source,
-            Offset delta,
-            Color tint,
-            double opacity, {
-            double blur = 0,
-          }) {
-            final brush = Paint()
-              ..blendMode = BlendMode.srcATop
-              ..colorFilter = ColorFilter.mode(
-                tint.withValues(alpha: opacity),
-                BlendMode.srcIn,
-              );
-            if (blur > 0)
-              brush.imageFilter = ui.ImageFilter.blur(
-                sigmaX: blur * u,
-                sigmaY: blur * u,
-              );
-            stamp(source, tile.shift(delta), brush);
-          }
-
-          if (i == 1) {
-            shade(
-              4,
-              Offset(offset * 62, 0),
-              const Color(0xff3158a1),
-              .47 + .46 * m.canopy,
-            );
-            shade(
-              4,
-              Offset(offset * 62 + 15 * u, -29 * u),
-              const Color(0xff3666b7),
-              .48 * m.canopy,
-            );
-            canvas.save();
-            canvas.translate(ox, oy);
-            canvas.transform(
-              (Matrix4.identity()
-                    ..setEntry(0, 0, .92)
-                    ..setEntry(0, 1, -.26 - m.sun * .34)
-                    ..setEntry(1, 1, .54))
-                  .storage,
-            );
-            canvas.translate(-ox, -oy);
-            shade(2, Offset.zero, const Color(0xff264988), .56, blur: 2.2);
-            canvas.restore();
-          } else {
-            // Warm sun on the parka through the holes in the character matte.
-            canvas.saveLayer(tile, Paint()..blendMode = BlendMode.srcATop);
-            canvas.drawRect(
-              Rect.fromLTWH(693 * u, 390 * u, 160 * u, 145 * u),
-              Paint()..color = const Color(0xbff9ee97),
-            );
-            stamp(
-              5,
-              tile.shift(Offset(offset * 3, 3 * u)),
-              Paint()..blendMode = BlendMode.dstOut,
-            );
-            canvas.restore();
-            shade(
-              5,
-              Offset(offset * 3, 3 * u),
-              const Color(0xff232639),
-              .22 + .31 * m.canopy,
-            );
-          }
-          canvas.restore();
-          final picture = recorder.endRecording();
-          final result = picture.toImageSync(side.toInt(), side.toInt());
-          picture.dispose();
-          return result;
-        });
-        canvas.drawImageRect(
-          lit,
-          Rect.fromLTWH(0, 0, lit.width.toDouble(), lit.height.toDouble()),
-          tile,
-          paint,
-        );
-      } else {
-        stamp(i, tile, paint);
       }
+      canvas.drawImageRect(
+        image,
+        Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+        tile,
+        paint,
+      );
       canvas.restore();
     }
     if (!detail && f.fade > 0) {
