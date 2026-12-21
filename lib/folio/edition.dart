@@ -197,6 +197,8 @@ extension Edition on _HomeState {
         gap(15),
         Expanded(
           child: SingleChildScrollView(
+            key: const ValueKey('folio-edition-scroll'),
+            controller: editionScroll,
             child: Column(
               children: [
                 group(
@@ -459,9 +461,12 @@ extension Edition on _HomeState {
                   lang.notes?.todayHint,
                   () => [
                     setting(
-                      'Widget order',
+                      CanvasStrings.of(context).manage,
                       lang.notes?.widgetOrderHint,
-                      action('Manage  ↗', sortCards),
+                      action('Manage  ↗', () {
+                        openWidgetManager = true;
+                        go(PageId.today);
+                      }),
                     ),
                   ],
                 ),
@@ -503,6 +508,17 @@ extension Edition on _HomeState {
                   if (display.hz != 0) unawaited(selectRate(0));
                   directSwitch = true;
                   swapGestures = false;
+                  if (LauncherHost.available) {
+                    unawaited(
+                      SystemWidgetCanvas.resetWidgets()
+                          .then((_) async {
+                            if (mounted) await sys.currentState?.refresh();
+                          })
+                          .catchError((Object error) {
+                            if (mounted) message(error.toString());
+                          }),
+                    );
+                  }
                   cardOrder = [...Today.options];
                   sections = Today.options.where((k) => k != 'Health').toList();
                 }),

@@ -6,6 +6,7 @@ __pycache__/
 pubspec_overrides.yaml
 /packages/launcher_sdk
 /packages/launcher_runtime
+/packages/launcher_widget_canvas
 .env
 *.jks
 *.keystore

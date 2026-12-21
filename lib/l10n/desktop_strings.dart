@@ -1151,7 +1151,7 @@ abstract class DesktopStrings {
   /// No description provided for @widgetOrderHint.
   ///
   /// In en, this message translates to:
-  /// **'Reorder or hide widgets'**
+  /// **'Arrange desktop and system widgets'**
   String get widgetOrderHint;
 
   /// No description provided for @workProfile.

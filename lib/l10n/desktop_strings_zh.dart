@@ -543,7 +543,7 @@ class DesktopStringsZh extends DesktopStrings {
   String get widgetHeight => '组件高度';
 
   @override
-  String get widgetOrderHint => '拖动排序 · 勾选显示';
+  String get widgetOrderHint => '混排桌面和系统组件';
 
   @override
   String get workProfile => '工作资料';

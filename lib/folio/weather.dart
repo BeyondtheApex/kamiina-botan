@@ -165,6 +165,28 @@ class WeatherService extends ChangeNotifier {
   Conditions? current;
   bool loading = false, failed = false, _closed = false;
   DateTime? _next;
+  Timer? _timer;
+  final _viewers = <Object>{};
+
+  // All visible copies share one deadline, including the retry backoff.
+  void setVisible(Object card, bool visible) {
+    if (_closed) return;
+    if (visible) {
+      if (_viewers.add(card) && _viewers.length == 1) _schedule();
+    } else if (_viewers.remove(card) && _viewers.isEmpty) {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+
+  void _schedule() {
+    _timer?.cancel();
+    _timer = null;
+    if (_closed || loading || _viewers.isEmpty) return;
+    final delay = _next?.difference(DateTime.now()) ?? Duration.zero;
+    _timer = Timer(delay, () => refresh());
+  }
+
   int _generation = 0;
   Future<void>? _restoring;
   Future<void> _writes = Future.value();
@@ -212,7 +234,8 @@ class WeatherService extends ChangeNotifier {
     bool useLocation = false,
   }) async {
     await (_restoring ??= _restore());
-    if (_closed) return;
+    final scheduled = !force && !useLocation && select == null;
+    if (_closed || (scheduled && _viewers.isEmpty)) return;
     if (useLocation) {
       if (!automatic) {
         automatic = true;
@@ -225,16 +248,28 @@ class WeatherService extends ChangeNotifier {
       city = select;
       current = null;
       _persist();
-    } else if (loading || (!force && (_next?.isAfter(DateTime.now()) ?? false)))
+    } else if (loading ||
+        (!force && (_next?.isAfter(DateTime.now()) ?? false))) {
+      _schedule();
       return;
+    }
     final ticket = ++_generation;
     loading = true;
+    _timer?.cancel();
+    _timer = null;
     failed = false;
     locationHint = null;
     notifyListeners();
     try {
       final place = automatic ? await _locate(force || useLocation) : city;
       if (_closed || ticket != _generation) return;
+      // Location may finish after the panel closed. Don't start a network
+      // request then. An explicit user selection still completes.
+      if (scheduled && _viewers.isEmpty) {
+        loading = false;
+        notifyListeners();
+        return;
+      }
       if (place == null) throw StateError('Location unavailable');
       final weather = await api.current(place);
       if (_closed || ticket != _generation) return;
@@ -253,6 +288,7 @@ class WeatherService extends ChangeNotifier {
     }
     if (!_closed && ticket == _generation) {
       loading = false;
+      _schedule();
       notifyListeners();
     }
   }
@@ -260,6 +296,8 @@ class WeatherService extends ChangeNotifier {
   @override
   void dispose() {
     _closed = true;
+    _timer?.cancel();
+    _viewers.clear();
     super.dispose();
   }
 }

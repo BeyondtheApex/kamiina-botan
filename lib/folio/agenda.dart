@@ -65,64 +65,6 @@ extension TodayAgenda on _HomeState {
       ),
     );
   }
-
-  Future<void> sortCards() async {
-    final order = [...cardOrder];
-    final enabled = sections.toSet();
-    final result = await sheet<List<String>>(
-      (c) => StatefulBuilder(
-        builder: (c, refresh) => Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            row([
-              title(lang.menu.today, 32),
-              action(lang.menu.saveCheck, () => Navigator.pop(c, order)),
-            ]),
-            lang.hint(lang.notes?.orderHint),
-            Flexible(
-              child: ReorderableListView(
-                shrinkWrap: true,
-                buildDefaultDragHandles: false,
-                onReorderItem: (a, b) =>
-                    refresh(() => order.insert(b, order.removeAt(a))),
-                children: [
-                  for (final (i, k) in order.indexed)
-                    ListTile(
-                      key: ValueKey(k),
-                      contentPadding: EdgeInsets.zero,
-                      leading: Checkbox(
-                        value: enabled.contains(k),
-                        activeColor: ink,
-                        shape: const RoundedRectangleBorder(),
-                        onChanged: (_) => refresh(() {
-                          if (!enabled.remove(k)) enabled.add(k);
-                        }),
-                      ),
-                      onTap: () => refresh(() {
-                        if (!enabled.remove(k)) enabled.add(k);
-                      }),
-                      title: txt(lang.cardLabel(k), 19),
-                      trailing: ReorderableDragStartListener(
-                        index: i,
-                        child: const SizedBox.square(
-                          dimension: 46,
-                          child: Icon(Icons.drag_handle, color: ink),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (mounted && result != null)
-      change(() {
-        cardOrder = result;
-        sections = result.where(enabled.contains).toList();
-      });
-  }
 }
 
 class _Agenda extends StatefulWidget {

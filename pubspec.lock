@@ -731,6 +731,13 @@ packages:
       relative: true
     source: path
     version: "0.1.14"
+  launcher_widget_canvas:
+    dependency: "direct main"
+    description:
+      path: "packages/launcher_widget_canvas"
+      relative: true
+    source: path
+    version: "0.1.0"
   listen:
     dependency: transitive
     description:

@@ -6,18 +6,20 @@ import 'package:flutter/services.dart';
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:material_ui/material_ui.dart';
 import 'package:launcher_sdk/launcher_sdk.dart';
+import 'package:launcher_widget_canvas/launcher_widget_canvas.dart';
 import 'package:launcher_runtime/launcher_runtime.dart';
 import 'package:intl/intl.dart';
 
 import '../app_directory.dart';
 import '../catalog.dart';
 import '../desktop_strings.dart';
-import '../system_widget_section.dart';
+
 import 'languages.dart';
 import 'media_controls.dart';
 import 'motion.dart';
 import 'palette.dart';
 import 'river.dart';
+import 'today_widget_deck.dart';
 import 'weather.dart';
 
 part 'components.dart';
@@ -57,6 +59,7 @@ class _FolioHomeState extends State<FolioHome> {
       debugShowCheckedModeBanner: false,
       localizationsDelegates: [
         DesktopStrings.delegate,
+        CanvasStrings.delegate,
         ...GlobalMaterialLocalizations.delegates,
       ],
       supportedLocales: DesktopStrings.supportedLocales,
@@ -88,20 +91,34 @@ enum _ShortcutLayout {
 }
 
 class _HomeState extends State<_Home> with TickerProviderStateMixin {
-  late final Motion m = Motion(false, this, onHome: home, onConfiguration: load);
+  late final Motion m = Motion(
+    false,
+    this,
+    onHome: home,
+    onConfiguration: load,
+  );
   final input = TextEditingController(), focus = FocusNode();
+  final searchTerm = ValueNotifier('');
+  final openSearchFolder = ValueNotifier<String?>(null);
+  final fromIndex = ValueNotifier(false);
   final directory = GlobalKey<_IndexDirectoryState>();
   final cards = ScrollController();
-  final sys = GlobalKey<SystemWidgetSectionState>();
+  final searchResults = ScrollController(keepScrollOffset: false);
+  final editionScroll = ScrollController(keepScrollOffset: false);
+  Timer? _panelReset;
+  bool _panelWasOpen = false;
+  bool openWidgetManager = false;
+  final sys = GlobalKey<SystemWidgetCanvasState>();
   final store = const LauncherStorage.profile();
   final weather = WeatherService();
   Timer? clock;
+  final minute = ValueNotifier(DateTime.now());
+  late final AppLifecycleListener lifecycle;
   _ShortcutLayout layout = _ShortcutLayout.columns;
   bool showCredit = true,
       tapToFocus = true,
       icons = false,
       h12 = false,
-      fromIndex = false,
       customPins = false;
   final playback = _Playback();
   final palette = FolioPalette();
@@ -140,7 +157,6 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
   List<Entry> allApps = [];
   final library = _Library();
   FolioLanguages get lang => widget.languages;
-  String? openSearchFolder;
   void updateLibrary(VoidCallback action) {
     _lastItems = null;
     change(action);
@@ -177,18 +193,76 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
       unawaited(save());
     };
     m.addListener(land);
+    // Ignore cursor and composing-range changes, but include programmatic clears.
+    input.addListener(() => searchTerm.value = input.text.trim());
     if (LauncherHost.available) load();
-    clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && m.visible && DateTime.now().second == 0) setState(() {});
-    });
+    lifecycle = AppLifecycleListener(
+      onShow: () => setForeground(true),
+      onHide: () => setForeground(false),
+    );
+    final state = WidgetsBinding.instance.lifecycleState;
+    setForeground(
+      state != AppLifecycleState.hidden && state != AppLifecycleState.paused,
+    );
+  }
+
+  void setForeground(bool visible) {
+    playback.setForeground(visible);
+    clock?.cancel();
+    clock = null;
+    if (visible) updateClock();
+  }
+
+  void updateClock() {
+    final now = DateTime.now(), last = minute.value;
+    // Re-align every time, including after sleep or a late callback.
+    clock?.cancel();
+    clock = Timer(
+      Duration(
+        microseconds:
+            Duration.microsecondsPerMinute -
+            now.microsecondsSinceEpoch % Duration.microsecondsPerMinute,
+      ),
+      updateClock,
+    );
+    final newDay = !DateUtils.isSameDay(now, last);
+    if (newDay || now.hour != last.hour || now.minute != last.minute) {
+      minute.value = now;
+      if (newDay) setState(() {}); // Refresh Today's calendar, too.
+    }
   }
 
   void land() {
+    if (m.page != PageId.home || m.position != 0) {
+      _panelWasOpen = true;
+      _panelReset?.cancel();
+      _panelReset = null;
+    }
     if (m.running || dragging != null) return;
+    final canvas = sys.currentState;
+    if (m.page == PageId.home &&
+        canvas != null &&
+        canvas.editing &&
+        !canvas.pending) {
+      unawaited(canvas.cancel());
+    }
     if (next != null && m.position == 0 && !m.changingCharacter) {
       final target = next!;
       next = null;
       go(target);
+    }
+    if (m.page == PageId.home &&
+        m.position == 0 &&
+        next == null &&
+        _panelWasOpen) {
+      _panelWasOpen = false;
+      _panelReset ??= Timer(const Duration(seconds: 3), _resetPanelProgress);
+    }
+    if (m.page == PageId.today && m.position >= 1 && openWidgetManager) {
+      openWidgetManager = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && m.page == PageId.today) sys.currentState?.manage();
+      });
     }
     if (m.page == PageId.search && m.position == 1 && requestKeyboard) {
       requestKeyboard = false;
@@ -197,13 +271,44 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
   }
 
   bool requestKeyboard = false, monthOpen = false, directSwitch = true;
+
+  void _resetPanelProgress() {
+    _panelReset = null;
+    if (!mounted || m.page != PageId.home || m.running || dragging != null) {
+      return;
+    }
+    directory.currentState?.resetProgress();
+    if (searchResults.hasClients) searchResults.jumpTo(0);
+    if (editionScroll.hasClients) editionScroll.jumpTo(0);
+    if (input.text.isNotEmpty) input.clear();
+    openSearchFolder.value = null;
+    expandedGroup = null;
+    requestKeyboard = false;
+    openWidgetManager = false;
+    focus.unfocus();
+    monthOpen = false;
+    if (m.position != 0) m.jump(PageId.home, 0);
+    if (cards.hasClients) cards.jumpTo(0);
+    final canvas = sys.currentState;
+    canvas?.resetPageProgress();
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    _panelReset?.cancel();
     clock?.cancel();
+    lifecycle.dispose();
+    minute.dispose();
     playback.dispose();
     weather.dispose();
     cards.dispose();
+    searchResults.dispose();
+    editionScroll.dispose();
     input.dispose();
+    searchTerm.dispose();
+    openSearchFolder.dispose();
+    fromIndex.dispose();
     focus.dispose();
     m.dispose();
     super.dispose();
@@ -338,10 +443,12 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
       if (!m.running) m.settle(0);
       return;
     }
+    _panelReset?.cancel();
+    _panelReset = null;
     next = null;
     focus.unfocus();
     requestKeyboard = false;
-    fromIndex = false;
+    fromIndex.value = false;
     m.closePanel();
   }
 
@@ -352,6 +459,8 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
       m.settle(m.running ? m.target : m.position.roundToDouble());
       return;
     }
+    _panelReset?.cancel();
+    _panelReset = null;
     if (directSwitch &&
         m.position == 1 &&
         ((m.page == PageId.drawer && target == PageId.search) ||
@@ -361,22 +470,22 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
       requestKeyboard = target == PageId.search;
       if (requestKeyboard) {
         input.clear();
-        openSearchFolder = null;
+        openSearchFolder.value = null;
       } else {
-        fromIndex = false;
+        fromIndex.value = false;
       }
       m.switchPanel(target);
       return;
     }
     if (m.position > 0 && m.page != target) {
-      final keepIndex = fromIndex && target == PageId.search;
+      final keepIndex = fromIndex.value && target == PageId.search;
       home();
-      fromIndex = keepIndex;
+      fromIndex.value = keepIndex;
       next = target;
       return;
     }
     if (target == PageId.search) {
-      openSearchFolder = null;
+      openSearchFolder.value = null;
       input.clear();
       requestKeyboard = true;
     }
@@ -385,10 +494,14 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
   }
 
   void back() {
+    if (sys.currentState?.editing == true) {
+      sys.currentState?.cancel();
+      return;
+    }
     if (m.page == PageId.today && m.position > 1.5) {
       m.settle(1);
-    } else if (m.page == PageId.search && fromIndex) {
-      fromIndex = false;
+    } else if (m.page == PageId.search && fromIndex.value) {
+      fromIndex.value = false;
       go(PageId.drawer);
     } else {
       home();
@@ -413,7 +526,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
   }
 
   void begin(DragStartDetails details, bool vertical) {
-    if (m.page == PageId.switching) return;
+    if (m.page == PageId.switching || sys.currentState?.editing == true) return;
     final origin = details.localPosition;
     _vertical = vertical;
     _edgeDrag = false;
@@ -531,7 +644,8 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
     }
     final a = dragging!;
     if (a == PageId.search && base == 0) {
-      fromIndex = false;
+      fromIndex.value = false;
+      openSearchFolder.value = null;
       if (input.text.isNotEmpty) input.clear();
     }
     if (a == PageId.character) {
@@ -664,6 +778,25 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
         });
     }
     unit = pageHeight / MediaQuery.sizeOf(context).height;
+    // Reuse the page bodies across motion ticks. A new directory snapshot,
+    // settings change or other Home rebuild replaces these lazy builders.
+    Widget sheet(Widget Function() build) =>
+        Builder(builder: (_) => RepaintBoundary(child: build()));
+    final indexPanel = sheet(indexPage);
+    final searchPanel = sheet(searchPage);
+    final editionPanel = sheet(edition);
+    final todayPanel = todayBuilder();
+    final panels = {
+      PageId.drawer: indexPanel,
+      PageId.search: searchPanel,
+      PageId.edition: editionPanel,
+    };
+    final resting = Framing(m);
+    final hiddenToday = todayOverlay(resting, todayPanel(), shown: false);
+    final hidden = {
+      for (final entry in panels.entries)
+        entry.key: overlay(resting, entry.key, entry.value, shown: false),
+    };
     // CharacterSlide listens to motion itself. Keep the outer layout fixed
     // for a drag, but let a wallpaper handoff replace the local scene.
     ({bool local, Widget layout})? slide;
@@ -671,10 +804,13 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
       resizeToAvoidBottomInset: false,
       body: AnimatedBuilder(
         animation: m,
-        // Only the sheet's position and opacity depend on the transition.
-        // Build settings when mounted or edited, including during a reversal.
-        child: Builder(builder: (_) => RepaintBoundary(child: edition())),
-        builder: (context, editionPanel) {
+        child: RepaintBoundary(
+          child: ValueListenableBuilder(
+            valueListenable: minute,
+            builder: (_, now, _) => cover(now),
+          ),
+        ),
+        builder: (context, coverPage) {
           final current = slide;
           if (m.changingCharacter &&
               current != null &&
@@ -682,6 +818,10 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
             return current.layout;
           }
           final f = Framing(m);
+          final coverOpacity = (1 - 2.25 * p).clamp(0.0, 1.0);
+          final foreground = f.switching
+              ? (f.mix < .5 ? PageId.drawer : PageId.search)
+              : m.page;
           final layout = PopScope(
             canPop: false,
             onPopInvokedWithResult: (pop, _) {
@@ -722,13 +862,18 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
                           child: Stack(
                             clipBehavior: Clip.hardEdge,
                             children: [
-                              if (p < .45)
-                                Positioned.fill(
+                              Positioned.fill(
+                                child: IgnorePointer(
+                                  ignoring: p >= .45,
                                   child: Opacity(
-                                    opacity: (1 - 2.25 * p).clamp(0, 1),
-                                    child: cover(),
+                                    opacity: coverOpacity,
+                                    child: TickerMode(
+                                      enabled: coverOpacity > 0,
+                                      child: coverPage!,
+                                    ),
                                   ),
                                 ),
+                              ),
                               if (f.switching || f.d + f.c + f.w < .5)
                                 Positioned.fromRect(
                                   key: const ValueKey('folio-strip'),
@@ -745,7 +890,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
                                         if (m.page == PageId.search) {
                                           back();
                                         } else {
-                                          fromIndex = false;
+                                          fromIndex.value = false;
                                           go(PageId.search);
                                         }
                                       },
@@ -767,6 +912,8 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
                                               botan
                                                   ? 'assets/folio/botan-leaf.jpg'
                                                   : 'assets/folio/leaf.jpg',
+                                              // Both strips have a single authored resolution.
+                                              scale: 1,
                                               fit: BoxFit.cover,
                                             ),
                                           ),
@@ -810,8 +957,20 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
                                     }
                                   }, const SizedBox.expand()),
                                 ),
-                              if (m.page != PageId.home && !m.changingCharacter)
-                                overlay(f, editionPanel!),
+                              if (m.page == PageId.today && m.position > 0)
+                                todayOverlay(f, todayPanel(), shown: true)
+                              else
+                                hiddenToday,
+                              for (final entry in panels.entries)
+                                if (entry.key == foreground)
+                                  overlay(
+                                    f,
+                                    entry.key,
+                                    entry.value,
+                                    shown: true,
+                                  )
+                                else
+                                  hidden[entry.key]!,
                               if (m.changingCharacter)
                                 Positioned.fill(
                                   child: Listener(

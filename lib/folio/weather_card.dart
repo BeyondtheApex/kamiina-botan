@@ -10,30 +10,44 @@ class _WeatherCard extends StatefulWidget {
 
 class _WeatherCardState extends State<_WeatherCard>
     with WidgetsBindingObserver {
-  Timer? timer;
-  bool active = true;
-  void refresh() {
-    if (active) widget.service.refresh();
-  }
+  bool foreground = true, shown = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    refresh();
-    timer = Timer.periodic(const Duration(minutes: 1), (_) => refresh());
+    final state = WidgetsBinding.instance.lifecycleState;
+    foreground = state == null || state == AppLifecycleState.resumed;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    shown = TickerMode.valuesOf(context).enabled;
+    _sync();
+  }
+
+  void _sync() => widget.service.setVisible(this, shown && foreground);
+
+  @override
+  void didUpdateWidget(_WeatherCard old) {
+    super.didUpdateWidget(old);
+    if (old.service != widget.service) {
+      old.service.setVisible(this, false);
+      _sync();
+    }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    active = state == AppLifecycleState.resumed;
-    if (active) refresh();
+    foreground = state == AppLifecycleState.resumed;
+    _sync();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    timer?.cancel();
+    widget.service.setVisible(this, false);
     super.dispose();
   }
 
@@ -63,7 +77,7 @@ class _WeatherCardState extends State<_WeatherCard>
   };
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
+  Widget build(BuildContext context) => PanelListenableBuilder(
     listenable: widget.service,
     builder: (context, _) {
       final service = widget.service;

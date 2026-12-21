@@ -552,7 +552,7 @@ class DesktopStringsEn extends DesktopStrings {
   String get widgetHeight => 'Widget height';
 
   @override
-  String get widgetOrderHint => 'Reorder or hide widgets';
+  String get widgetOrderHint => 'Arrange desktop and system widgets';
 
   @override
   String get workProfile => 'Work profile';

@@ -1,8 +1,7 @@
 part of 'home.dart';
 
 extension Pages on _HomeState {
-  Widget cover() {
-    final now = DateTime.now();
+  Widget cover(DateTime now) {
     final h = DateFormat(h12 ? 'hh' : 'HH', 'en').format(now);
     final appsHere = selected.take(4).toList();
     return Stack(
@@ -265,55 +264,41 @@ extension Pages on _HomeState {
       txt('01 / $number', 13, true, rose),
     ],
   );
-  Widget overlay(Framing f, Widget editionPanel) {
-    final page = f.switching
-        ? (f.mix < .5 ? PageId.drawer : PageId.search)
-        : m.page;
-    final rect = f.switching
+  Widget overlay(Framing f, PageId page, Widget panel, {required bool shown}) {
+    final switching = shown && f.switching;
+    final rect = switching
         ? f.sharedPanel
         : switch (page) {
-            PageId.drawer => f.drawerPanel,
-            PageId.search => f.searchPanel,
-            PageId.today => Rect.fromLTWH(
+            PageId.drawer => Rect.fromLTWH(
+              shown ? f.drawerPanel.left : 0,
               0,
-              f.shelf,
-              400,
-              pageHeight - f.shelf,
+              f.drawerWidth,
+              pageHeight,
             ),
+            PageId.search => f.searchPanel,
             _ => Rect.fromLTWH(0, f.edition, 400, pageHeight - 186.4),
           };
     final top = (inset + 2).clamp(32.0, 64.0);
     return Positioned.fromRect(
+      key: ValueKey(page),
       rect: rect,
-      child: ColoredBox(
-        color: paper,
-        child: ClipRect(
-          child: OverflowBox(
-            alignment: Alignment.topLeft,
-            minHeight: page == PageId.today ? 455.667 : rect.height,
-            maxHeight: page == PageId.today
-                ? rect.height.clamp(455.667, pageHeight)
-                : rect.height,
+      child: LauncherPanelHost(
+        visible: shown,
+        child: ColoredBox(
+          color: paper,
+          child: ClipRect(
             child: Opacity(
-              opacity: f.switching
+              opacity: switching
                   ? (2 * f.mix - 1).abs()
                   : ((p - .18) / .82).clamp(0, 1),
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
                   25,
-                  (page == PageId.drawer || page == PageId.search) ? top : 0,
+                  page == PageId.edition ? 0 : top,
                   page == PageId.drawer ? 12 : 25,
                   page == PageId.search ? 0 : bottom.clamp(20, 38),
                 ),
-                child: IgnorePointer(
-                  ignoring: f.switching,
-                  child: switch (page) {
-                    PageId.drawer => indexPage(),
-                    PageId.search => searchPage(),
-                    PageId.today => today(),
-                    _ => editionPanel,
-                  },
-                ),
+                child: IgnorePointer(ignoring: switching, child: panel),
               ),
             ),
           ),
@@ -365,7 +350,7 @@ extension Pages on _HomeState {
         line(),
         row([
           action('⌕  Search', () {
-            fromIndex = true;
+            fromIndex.value = true;
             go(PageId.search);
           }),
           action(
@@ -377,73 +362,127 @@ extension Pages on _HomeState {
     );
   }
 
-  Widget searchPage() {
-    final term = input.text.trim();
-    final found = term.isEmpty
-        ? recent
-              .map((id) => apps.where((a) => a.id == id).firstOrNull)
-              .whereType<Entry>()
-              .toList()
-        : lookup(apps, term);
-    if (found.isEmpty && term.isEmpty) found.addAll(selected);
-    if (term.isNotEmpty) found.addAll(lookup(library.folders, term));
-    void toggleFolder(_Folder f) => updateView(
-      () => openSearchFolder = openSearchFolder == f.id ? null : f.id,
+  List<Entry> _matches(String term) {
+    if (term.isNotEmpty) {
+      return lookup(apps, term)..addAll(lookup(library.folders, term));
+    }
+    final entries = recent
+        .map((id) => apps.where((a) => a.id == id).firstOrNull)
+        .whereType<Entry>()
+        .toList();
+    return entries.isEmpty ? selected : entries;
+  }
+
+  void _toggleSearchFolder(_Folder folder) {
+    openSearchFolder.value = openSearchFolder.value == folder.id
+        ? null
+        : folder.id;
+  }
+
+  Widget _searchRow(Entry entry) {
+    if (entry is! _Folder) return item(entry, search: true);
+    return PanelListenableBuilder(
+      key: ValueKey(entry.id),
+      listenable: openSearchFolder,
+      builder: (_, _) {
+        final open = openSearchFolder.value == entry.id;
+        return Column(
+          children: [
+            folderRow(entry, open, () => _toggleSearchFolder(entry)),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 200),
+              alignment: Alignment.topCenter,
+              child: open ? folderContents(entry) : const SizedBox.shrink(),
+            ),
+          ],
+        );
+      },
     );
-    final header = <Widget>[
-      cap('B', index: fromIndex),
-      gap(45),
-      title('Search', 48),
-      gap(32),
-      TextField(
-        controller: input,
-        focusNode: focus,
-        onChanged: (_) => updateView(() {}),
-        onSubmitted: (_) {
-          if (found.firstOrNull case final _Folder folder) {
-            toggleFolder(folder);
-          } else if (found.isNotEmpty) {
-            launch(found.first);
-          }
-        },
-        style: const TextStyle(fontSize: 21, color: ink, fontFamily: 'serif'),
-        decoration: InputDecoration(
-          hintText: lang.menu.findApp,
-          prefixIcon: const Icon(Icons.search, size: 22),
-          suffixIcon: term.isEmpty
-              ? null
-              : IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () => updateView(input.clear),
-                ),
-        ),
+  }
+
+  Widget searchPage() {
+    Widget field({required bool clearable}) => TextField(
+      controller: input,
+      focusNode: focus,
+      onSubmitted: (text) {
+        // IMEs can submit the final edit before the next frame.
+        final first = _matches(text.trim()).firstOrNull;
+        if (first is _Folder) {
+          _toggleSearchFolder(first);
+        } else if (first != null) {
+          launch(first);
+        }
+      },
+      style: const TextStyle(fontSize: 21, color: ink, fontFamily: 'serif'),
+      decoration: InputDecoration(
+        hintText: lang.menu.findApp,
+        prefixIcon: const Icon(Icons.search, size: 22),
+        suffixIcon: clearable
+            ? IconButton(icon: const Icon(Icons.close), onPressed: input.clear)
+            : null,
       ),
-      gap(18),
-      row([
-        txt(term.isEmpty ? 'Recent' : 'Matches', 16, true, rose),
-        txt(found.length.toString().padLeft(2, '0'), 15, true, rose),
-      ]),
-    ];
+    );
+    late final empty = field(clearable: false);
+    late final filled = field(clearable: true);
+    // Different prefixes can produce the same ordered matches. Keep only
+    // this panel's last result, invalidated on a directory or settings update.
+    List<Entry>? previous;
+    String? lastTerm;
+    List<String>? lastRecent;
+    late Widget results;
+    Widget showResults(String term) {
+      if (term == lastTerm &&
+          (term.isNotEmpty || identical(lastRecent, recent))) {
+        return results;
+      }
+      final found = _matches(term);
+      final wasRecent = lastTerm?.isEmpty;
+      lastTerm = term;
+      lastRecent = recent;
+      if (wasRecent != term.isEmpty || !listEquals(previous, found)) {
+        previous = found;
+        results = _searchResults(found, showRecent: term.isEmpty);
+      }
+      return results;
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        PanelListenableBuilder(
+          listenable: fromIndex,
+          builder: (_, _) => cap('B', index: fromIndex.value),
+        ),
+        gap(45),
+        title('Search', 48),
+        gap(32),
+        PanelListenableBuilder(
+          listenable: searchTerm,
+          builder: (_, _) => searchTerm.value.isEmpty ? empty : filled,
+        ),
+        gap(18),
+        Expanded(
+          child: PanelListenableBuilder(
+            listenable: searchTerm,
+            builder: (_, _) => showResults(searchTerm.value),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _searchResults(List<Entry> found, {required bool showRecent}) {
     final results = Column(
       children: [
         Expanded(
-          child: ListView(
+          child: ListView.builder(
+            key: const ValueKey('folio-search-results'),
+            controller: searchResults,
             padding: EdgeInsets.zero,
-            children: [
-              for (final e in found)
-                if (e is _Folder) ...[
-                  folderRow(e, openSearchFolder == e.id, () => toggleFolder(e)),
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 200),
-                    alignment: Alignment.topCenter,
-                    child: openSearchFolder == e.id
-                        ? folderContents(e)
-                        : const SizedBox.shrink(),
-                  ),
-                ] else
-                  item(e, search: true),
-              if (found.isEmpty) txt('No matching apps.', 17, true),
-            ],
+            itemCount: found.isEmpty ? 1 : found.length,
+            itemBuilder: (_, i) => found.isEmpty
+                ? txt('No matching apps.', 17, true)
+                : _searchRow(found[i]),
           ),
         ),
         line(),
@@ -454,7 +493,10 @@ extension Pages on _HomeState {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ...header,
+        row([
+          txt(showRecent ? 'Recent' : 'Matches', 16, true, rose),
+          txt(found.length.toString().padLeft(2, '0'), 15, true, rose),
+        ]),
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {

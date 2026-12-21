@@ -111,6 +111,22 @@ class _IndexDirectoryState extends State<_IndexDirectory>
     super.dispose();
   }
 
+  void resetProgress() {
+    if (!mounted) return;
+    _accordion.stop();
+    _opened = null;
+    _closing = null;
+    _remainder = 0;
+    _jumping = true;
+    try {
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+    } finally {
+      _jumping = false;
+    }
+    _active.value = _sectionAt(0);
+    setState(_group);
+  }
+
   int _sectionAt(double offset) => _sections
       .lastIndexWhere((group) => group.top <= offset + .5)
       .clamp(0, _sections.length);
