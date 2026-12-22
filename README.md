@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | ![花园场景中的应用目录](assets/showcase/garden-index.webp) | ![天气、日历、音乐和电量](assets/showcase/today.webp) | ![vivo 日程、计步、HoYoLAB 和世界时钟](assets/showcase/widgets.webp) |
 
-[观看 vivo V2186A 实机录屏 / Watch the screen recording (MP4, 17 s)](docs/showcase/vivo.mp4)
+https://github.com/user-attachments/assets/7a14868d-4f48-482b-93c4-e358f2c5befb
 
 右滑拉开应用目录时，壁纸也沿着树枝向前推进，把人物留在目录旁边。回到主屏，镜头退回树冠上方。换到花园后，同一个手势会把人物带到画面右边，左侧正好能排下一列应用名。
 
