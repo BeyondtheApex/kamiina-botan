@@ -1,6 +1,6 @@
 # 上伊那ぼたん、酔へる姿は百合の花
 
-*Botan Kamiina Fully Blossoms When Drunk* · [English](#english) · [Android 宿主 / Host](https://github.com/BeyondtheApex/flutterlauncher)
+*Botan Kamiina Fully Blossoms When Drunk* · [English](#english) · [Atelier Launcher](https://github.com/BeyondtheApex/Atelier-Launcher)
 
 | 主屏 · Home | 应用目录 · Index | 切换场景 · Garden |
 | --- | --- | --- |
@@ -31,7 +31,7 @@ https://github.com/user-attachments/assets/7a14868d-4f48-482b-93c4-e358f2c5befb
 
 ## 运行与复用
 
-在[宿主](https://github.com/BeyondtheApex/flutterlauncher)的 `default-project/` 中开发。宿主提供 `launcher_sdk`、`launcher_runtime` 和 `launcher_widget_canvas`。在宿主根目录运行 `python tools/prepare_theme.py`、`flutter pub get`，再运行 `python default-project/tool/check_performance.py`。脚本验证渲染和生命周期，流畅度与功耗需要另做真机测试。
+在[宿主](https://github.com/BeyondtheApex/Atelier-Launcher)的 `default-project/` 中开发。宿主提供 `launcher_sdk`、`launcher_runtime` 和 `launcher_widget_canvas`。在宿主根目录运行 `python tools/prepare_theme.py`、`flutter pub get`，再运行 `python default-project/tool/check_performance.py`。脚本验证渲染和生命周期，流畅度与功耗需要另做真机测试。
 
 [清单](launcher.json)里的 `themeName` 是主题标题，`name` 是可修改的项目名。旧文档与源码里的 Folio、01B 是开发代号。新增语言时参考 [英文 ARB](lib/l10n/app_en.arb)，再运行 `flutter gen-l10n`。
 
@@ -54,6 +54,6 @@ This unofficial theme was designed and developed with AI using artwork from a co
 | [Today](lib/folio/today.dart) and [page gestures](lib/folio/today_widget_deck.dart) | Compare the custom card stack with the canvas’s default pager. |
 | [Performance checklist](docs/performance-check.md), [ten cases](docs/performance-cases.md) and [checks](tool/check_performance.py) | Trace blur cache hits and check whether hidden cards still refresh. |
 
-Develop inside the [host’s](https://github.com/BeyondtheApex/flutterlauncher) `default-project/` submodule. From the host root, run `python tools/prepare_theme.py`, `flutter pub get` and `python default-project/tool/check_performance.py`. Measure frame pacing and power on a device separately. In [launcher.json](launcher.json), `themeName` travels with the theme and `name` identifies your copy. Folio and 01B are development names still used in the source.
+Develop inside the [host’s](https://github.com/BeyondtheApex/Atelier-Launcher) `default-project/` submodule. From the host root, run `python tools/prepare_theme.py`, `flutter pub get` and `python default-project/tool/check_performance.py`. Measure frame pacing and power on a device separately. In [launcher.json](launcher.json), `themeName` travels with the theme and `name` identifies your copy. Folio and 01B are development names still used in the source.
 
 [MIT](LICENSE) covers original code only. It excludes characters, source art, generated and restored layers, wallpapers, screenshots, recordings, prompts and other non-code material. See the [scope notice](assets/NOTICE.md) and [font license](assets/OFL.txt). The official site prohibits unauthorized use. Obtain permission or replace the artwork before distributing the theme, derived assets or an APK containing them.
