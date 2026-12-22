@@ -35,7 +35,7 @@
 
 [清单](launcher.json)里的 `themeName` 是主题标题，`name` 是可修改的项目名。旧文档与源码里的 Folio、01B 是开发代号。新增语言时参考 [英文 ARB](lib/l10n/app_en.arb)，再运行 `flutter gen-l10n`。
 
-[MIT](LICENSE) 仅适用于本仓库的原创代码。角色形象、原画、生成和修复的图层、壁纸、截图、录屏、提示词等非代码内容均排除在外。字体见[单独许可](assets/OFL.txt)。官网禁止未经授权使用其作品。公开分发主题、衍生素材或含这些内容的 APK 前，请先取得相应授权，或替换为有权分发的素材。
+[MIT](LICENSE) 仅适用于本仓库的原创代码。角色形象、原画、生成和修复的图层、壁纸、截图、录屏、提示词等非代码内容均排除在外。详见[素材范围声明](assets/NOTICE.md)和[字体许可](assets/OFL.txt)。官网禁止未经授权使用其作品。公开分发主题、衍生素材或含这些内容的 APK 前，请先取得相应授权，或替换为有权分发的素材。
 
 ## English
 
@@ -56,4 +56,4 @@ This unofficial theme was designed and developed with AI using artwork from a co
 
 Develop inside the [host’s](https://github.com/BeyondtheApex/flutterlauncher) `default-project/` submodule. From the host root, run `python tools/prepare_theme.py`, `flutter pub get` and `python default-project/tool/check_performance.py`. Measure frame pacing and power on a device separately. In [launcher.json](launcher.json), `themeName` travels with the theme and `name` identifies your copy. Folio and 01B are development names still used in the source.
 
-[MIT](LICENSE) covers original code only. It excludes characters, source art, generated and restored layers, wallpapers, screenshots, recordings, prompts and other non-code material. The [font license](assets/OFL.txt) is separate. The official site prohibits unauthorized use. Obtain permission or replace the artwork before distributing the theme, derived assets or an APK containing them.
+[MIT](LICENSE) covers original code only. It excludes characters, source art, generated and restored layers, wallpapers, screenshots, recordings, prompts and other non-code material. See the [scope notice](assets/NOTICE.md) and [font license](assets/OFL.txt). The official site prohibits unauthorized use. Obtain permission or replace the artwork before distributing the theme, derived assets or an APK containing them.
