@@ -1031,10 +1031,14 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
                                 child: IgnorePointer(
                                   ignoring: f.d + f.s + f.c >= .5,
                                   child: Opacity(
-                                    opacity: (1 - (f.d + f.s + f.c) * 2).clamp(
-                                      0,
-                                      1,
-                                    ),
+                                    // Edition's opaque paper covers the entire
+                                    // strip before its normal fade completes.
+                                    opacity: f.edition < f.detail.top - 1
+                                        ? 0
+                                        : (1 - (f.d + f.s + f.c) * 2).clamp(
+                                            0,
+                                            1,
+                                          ),
                                     child: tap(() {
                                       if (m.page == PageId.today) {
                                         back();

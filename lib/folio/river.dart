@@ -426,14 +426,18 @@ class _PaintRiver extends CustomPainter {
     this.lighting,
     this.botan,
     this.pixelRatio,
-  ) : _home = m.page == PageId.home || m.changingCharacter
+  ) : _stable =
+          m.page == PageId.home ||
+              m.changingCharacter ||
+              (detail && m.page != PageId.today && Framing(m).narrow == 0)
           ? (m.near, m.shadows, m.sun, m.canopy, m.amount, lighting.generation)
           : null,
       super(repaint: m.tilt);
 
-  // CharacterSlide rebuilds us on motion ticks. During a character drag
-  // only its translation changes. Tilt can still repaint independently.
-  final (bool, bool, double, double, double, int)? _home;
+  // Moving a character or fading the detail strip leaves its artwork fixed.
+  // Today reframes the strip and a wide Index changes its parallax. Sensor
+  // updates repaint independently through m.tilt.
+  final (bool, bool, double, double, double, int)? _stable;
   final Motion m;
   final bool detail;
   final Map<int, ui.Image> images;
@@ -442,8 +446,8 @@ class _PaintRiver extends CustomPainter {
   final double pixelRatio;
   @override
   bool shouldRepaint(_PaintRiver old) =>
-      _home == null ||
-      _home != old._home ||
+      _stable == null ||
+      _stable != old._stable ||
       m != old.m ||
       detail != old.detail ||
       botan != old.botan ||
@@ -635,8 +639,7 @@ class _PaintRiver extends CustomPainter {
     final reuseFocus =
         m.near &&
         (botan == m.botan || m.swipeCharacter || m.changingCharacter) &&
-        f.d == 0 &&
-        f.c == 0;
+        (detail || (f.d == 0 && f.c == 0));
     final pixels = _pixels(size, side);
 
     for (final i in layers) {

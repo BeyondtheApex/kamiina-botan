@@ -217,7 +217,37 @@ Future<void> verify() async {
     await Future<void>.delayed(const Duration(milliseconds: 40));
   }
   expect(10, 'detail standby');
+  CustomPainter detailPainter() {
+    CustomPainter? found;
+    void visit(Element e) {
+      if (e.widget is Offstage && (e.widget as Offstage).offstage) return;
+      if (e.widget case CustomPaint(painter: final painter?)) found = painter;
+      e.visitChildren(visit);
+    }
+
+    visit(owner.currentContext! as Element);
+    return found!;
+  }
+
   final detailCreated = focusCreated;
+  final resting = detailPainter();
+  for (final page in [PageId.edition, PageId.drawer, PageId.search]) {
+    await frame(page, .12);
+    if (detailPainter().shouldRepaint(resting)) {
+      throw StateError('Unchanged detail repainted during $page');
+    }
+  }
+  m.indexSplit = 1;
+  await frame(PageId.drawer, .2);
+  if (!detailPainter().shouldRepaint(resting)) {
+    throw StateError('Changed parallax ignored');
+  }
+  m.indexSplit = 0;
+  await frame(PageId.today, .2);
+  if (!detailPainter().shouldRepaint(resting)) {
+    throw StateError('Today must reframe the detail');
+  }
+  await frame(PageId.home, 0);
   await frame(PageId.character, .35);
   m.botan = true;
   await frame(PageId.home, 0);

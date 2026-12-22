@@ -248,6 +248,20 @@ Future<void> verify() async {
   final preparedField = one<TextField>();
   final editionView = widgets<SingleChildScrollView>(panel(PageId.edition))
       .first;
+  double detailOpacity() {
+    final detail = widgets<Positioned>(binding.rootElement!)
+        .singleWhere((w) => w.key == const ValueKey('folio-detail'));
+    return ((detail.child as IgnorePointer).child as Opacity).opacity;
+  }
+
+  await frame(PageId.edition, .15);
+  check(detailOpacity() > 0, 'Detail vanished before the sheet reached it');
+  await frame(PageId.edition, .2);
+  check(detailOpacity() == 0, 'Edition still paints the covered detail');
+  await frame(PageId.edition, .1);
+  check(detailOpacity() == .8, 'Reverse drag did not restore detail');
+  await frame(PageId.drawer, .2);
+  check(detailOpacity() == .6, 'Index should still reveal detail');
   await frame(PageId.edition, 1);
   check(host(PageId.edition).visible, 'Edition hidden');
   await frame(PageId.home, 0);
