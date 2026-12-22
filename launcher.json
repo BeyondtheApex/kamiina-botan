@@ -1,6 +1,7 @@
 {
   "formatVersion": 1,
-  "name": "默认竖屏桌面",
+  "name": "Kamiina Botan",
+  "themeName": "上伊那ぼたん、酔へる姿は百合の花",
   "entry": "lib/main.dart",
   "targets": {"launcher": "main", "wallpaper": "wallpaperMain"},
   "hostApi": 1,

@@ -54,6 +54,7 @@ flutter:
   assets:
     - assets/OFL.txt
     - assets/folio/
+    - assets/showcase/
   fonts:
     - family: HomeSans
       fonts:
