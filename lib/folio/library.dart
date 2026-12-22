@@ -21,7 +21,7 @@ class _Library {
         values is List ? values.whereType<String>().toSet() : <String>{};
     favorites
       ..clear()
-      ..addAll(ids(data['favorites']));
+      ..addAll(ids(data['pins']));
     outsideIndex
       ..clear()
       ..addAll(ids(data['outsideIndex']));
@@ -31,20 +31,22 @@ class _Library {
     folders.clear();
     if (data['folders'] is List) {
       for (final row in (data['folders'] as List).whereType<Map>()) {
-        if (row['id'] is String &&
-            row['name'] is String &&
-            row['group'] is String) {
+        if (row['id'] is String && row['name'] is String) {
           folders.add(
-            _Folder(row['id'], row['name'], row['group'], ids(row['members'])),
+            _Folder(
+              row['id'],
+              row['name'],
+              row['group'] as String? ?? '#',
+              ids(row['members']),
+            ),
           );
         }
       }
     }
-    sort();
   }
 
   Map<String, Object> encode() => {
-    'favorites': favorites.toList(),
+    'pins': favorites.toList(),
     'hidden': hidden.toList(),
     'outsideIndex': outsideIndex.toList(),
     'folders': [
@@ -62,14 +64,16 @@ class _Library {
   void dissolve(_Folder f) {
     favorites.remove(f.id);
     outsideIndex.remove(f.id);
+    hidden.remove(f.id);
     folders.removeWhere((other) => other.id == f.id);
   }
 
   List<Entry> contents(List<Entry> apps, [_Folder? f]) {
     final ids = f?.members ?? favorites;
+    final byId = {for (final app in apps) app.id: app};
     return [
-      if (f == null) ...folders.where((folder) => ids.contains(folder.id)),
-      ...apps.where((app) => ids.contains(app.id)),
+      for (final id in ids)
+        if (byId[id] case final app?) app,
     ];
   }
 }
@@ -127,7 +131,6 @@ extension LibraryActions on _HomeState {
     updateLibrary(() {
       if (old != null) library.folders.removeWhere((f) => f.id == old.id);
       library.folders.add(folder);
-      library.sort();
     });
     return folder;
   }
@@ -176,7 +179,10 @@ extension LibraryActions on _HomeState {
           ),
         );
         if (yes == true && mounted)
-          updateLibrary(() => library.dissolve(folder));
+          updateLibrary(() {
+            library.dissolve(folder);
+            pins = pins.where((id) => id != folder.id).toList();
+          });
     }
   }
 
@@ -211,7 +217,8 @@ extension LibraryActions on _HomeState {
       refresh,
       inverted: true,
     ),
-    _membership(lang.menu.favorites, library.favorites, entry.id, refresh),
+    if (entry is! _Folder)
+      _membership(lang.menu.favorites, library.favorites, entry.id, refresh),
   ];
 
   Widget _membership(
@@ -247,11 +254,7 @@ extension LibraryActions on _HomeState {
     await sheet<void>(
       (c) => StatefulBuilder(
         builder: (c, refresh) {
-          final choices = <Entry>[
-            if (folder == null) ...library.folders,
-            ...apps,
-          ];
-          final hits = lookup(choices, term);
+          final hits = lookup(apps, term);
           final sorted = [
             ...hits.where((a) => ids.contains(a.id)),
             ...hits.where((a) => !ids.contains(a.id)),
@@ -406,7 +409,7 @@ extension LibraryActions on _HomeState {
     child: Row(
       children: [
         if (app is _Folder)
-          const Icon(Icons.folder_outlined, color: rose, size: 30)
+          Icon(Icons.folder_outlined, color: rose, size: 30)
         else
           AppIcon(app, size: 34),
         const SizedBox(width: 12),
@@ -415,7 +418,7 @@ extension LibraryActions on _HomeState {
             app.launcherLabel(context.strings),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 18,
               height: 1.15,
               fontFamily: 'serif',

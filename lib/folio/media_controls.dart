@@ -187,7 +187,7 @@ class _MediaControlsState extends State<FolioMediaControls> {
                     child: Container(
                       width: preview == null ? 7 : 12,
                       height: preview == null ? 7 : 12,
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: rose,
                       ),
@@ -202,7 +202,7 @@ class _MediaControlsState extends State<FolioMediaControls> {
   );
 
   Widget artwork() {
-    const fallback = ColoredBox(
+    final fallback = ColoredBox(
       color: riverBank,
       child: Center(child: Icon(Icons.album_outlined, color: rose, size: 36)),
     );

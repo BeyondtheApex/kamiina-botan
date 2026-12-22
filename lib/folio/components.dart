@@ -6,7 +6,7 @@ Widget txt(
   String s, [
   double size = 16,
   bool italic = false,
-  Color color = ink,
+  Color? color,
 ]) => Text.rich(
   // Draw the action marker independently of the platform's emoji fallback.
   s.endsWith('↗')
@@ -27,7 +27,7 @@ Widget txt(
     fontFamily: 'serif',
     fontSize: size,
     fontStyle: italic ? FontStyle.italic : FontStyle.normal,
-    color: color,
+    color: color ?? ink,
     height: 1.18,
   ),
 );

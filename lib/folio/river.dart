@@ -10,11 +10,11 @@ import 'motion.dart';
 
 const riverTeal = Color(0xff548489);
 const sakura = Color(0xffcc8599);
-const riverBank = Color(0xffe8dfd2);
+var riverBank = Color(0xffe8dfd2);
 const pageHeight = 2600 / 3;
-const paper = Color(0xfffffefa);
-const ink = Color(0xff153c4c);
-const rose = Color(0xffaa5565);
+var paper = Color(0xfffffefa);
+var ink = Color(0xff153c4c);
+var rose = Color(0xffaa5565);
 
 /// All measurements refer to the same paper, even when Android gives the two
 /// surfaces a different pixel density.

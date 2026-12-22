@@ -130,7 +130,7 @@ class _HealthCardState extends State<_HealthCard> with WidgetsBindingObserver {
             'unsupported' => context.strings.unsupportedActivity,
             'unavailable' => context.strings.activityUnavailable,
             _ => context.strings.loading,
-          }, style: const TextStyle(color: ink, fontSize: 15)),
+          }, style: TextStyle(color: ink, fontSize: 15)),
         row([
           if (need)
             action(context.strings.allowAccess, () => read(ask: true))

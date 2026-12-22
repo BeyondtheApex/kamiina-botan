@@ -32,7 +32,7 @@ extension Edition on _HomeState {
                   child: row([
                     txt(rate == 0 ? 'Auto' : '$rate Hz', 18),
                     if (display.hz == rate)
-                      const Icon(Icons.check, color: rose),
+                      Icon(Icons.check, color: rose),
                   ]),
                 ),
               ),
@@ -72,7 +72,7 @@ extension Edition on _HomeState {
     value: value,
     onChanged: (v) => change(() => fn(v ?? false)),
     shape: const RoundedRectangleBorder(),
-    side: const BorderSide(width: 1, color: ink),
+    side: BorderSide(width: 1, color: ink),
     activeColor: ink,
     checkColor: paper,
   );
@@ -487,8 +487,6 @@ extension Edition on _HomeState {
                   copy = _defaultCopy;
                   layout = _ShortcutLayout.columns;
                   showCredit = true;
-                  customPins = false;
-                  pins = [];
                   h12 = false;
                   icons = false;
                   m.near = false;

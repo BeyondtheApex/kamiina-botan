@@ -45,32 +45,72 @@ class FolioHome extends StatefulWidget {
 
 class _FolioHomeState extends State<FolioHome> {
   final languages = FolioLanguages();
+  StreamSubscription<StorageSnapshot>? _themeEvents;
+  String mode = 'system';
+  int? seed;
+
+  @override
+  void initState() {
+    super.initState();
+    if (LauncherHost.available) {
+      _themeEvents = BoundProfile.theme.watch().listen((snapshot) {
+        if (!mounted) return;
+        setState(() {
+          mode = snapshot.values['mode'] as String? ?? 'system';
+          seed = int.tryParse(
+            snapshot.values['seed'] as String? ?? '',
+            radix: 16,
+          );
+        });
+      }, onError: (Object e) => debugPrint('Profile theme: $e'));
+    }
+  }
+
   @override
   void dispose() {
+    _themeEvents?.cancel();
     languages.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: languages,
-    builder: (context, _) => MaterialApp(
-      locale: languages.menuLocale,
-      debugShowCheckedModeBanner: false,
-      localizationsDelegates: [
-        DesktopStrings.delegate,
-        CanvasStrings.delegate,
-        ...GlobalMaterialLocalizations.delegates,
-      ],
-      supportedLocales: DesktopStrings.supportedLocales,
-      theme: ThemeData(
-        fontFamily: 'serif',
-        scaffoldBackgroundColor: Colors.transparent,
-        colorScheme: ColorScheme.fromSeed(seedColor: ink, surface: paper),
+  Widget build(BuildContext context) {
+    final dark =
+        mode == 'dark' ||
+        (mode == 'system' &&
+            MediaQuery.platformBrightnessOf(context) == Brightness.dark);
+    final scheme = ColorScheme.fromSeed(
+      seedColor: Color(0xff000000 | (seed ?? 0x153c4c)),
+      brightness: dark ? Brightness.dark : Brightness.light,
+    );
+    paper = dark ? scheme.surface : const Color(0xfffffefa);
+    ink = dark ? scheme.onSurface : const Color(0xff153c4c);
+    rose = seed != null
+        ? scheme.primary
+        : dark
+        ? const Color(0xffffb0bd)
+        : const Color(0xffaa5565);
+    riverBank = dark ? scheme.surfaceContainerHighest : const Color(0xffe8dfd2);
+    return ListenableBuilder(
+      listenable: languages,
+      builder: (context, _) => MaterialApp(
+        locale: languages.menuLocale,
+        debugShowCheckedModeBanner: false,
+        localizationsDelegates: [
+          DesktopStrings.delegate,
+          CanvasStrings.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        supportedLocales: DesktopStrings.supportedLocales,
+        theme: ThemeData(
+          fontFamily: 'serif',
+          scaffoldBackgroundColor: Colors.transparent,
+          colorScheme: scheme.copyWith(surface: paper),
+        ),
+        home: _Home(languages),
       ),
-      home: _Home(languages),
-    ),
-  );
+    );
+  }
 }
 
 class _Home extends StatefulWidget {
@@ -110,6 +150,66 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
   bool openWidgetManager = false;
   final sys = GlobalKey<SystemWidgetCanvasState>();
   final store = const LauncherStorage.profile();
+  final shared = const LauncherStorage.library();
+  Future<void> _savingLibrary = Future.value();
+  int? _libraryRevision;
+  int _generation = 0;
+  Future<void> _loadLibrary() async {
+    final generation = ++_generation;
+    await _savingLibrary;
+    final snapshot = await shared.read();
+    if (!mounted || generation != _generation) return;
+    final data = snapshot.values;
+    setState(() {
+      _libraryRevision = snapshot.revision;
+      library.restore(data);
+      customPins = data['dock'] is List;
+      pins = (data['dock'] as List?)?.whereType<String>().toList() ?? [];
+      _lastItems = null;
+    });
+  }
+
+  void _saveLibrary(Map<String, Object?> data) {
+    if (!LauncherHost.available || data.isEmpty) return;
+    final generation = _generation;
+    _savingLibrary = _savingLibrary.then((_) async {
+      if (generation != _generation) return;
+      try {
+        if (_libraryRevision == null) throw StateError('Profile is loading');
+        _libraryRevision = await shared.writeBatch(
+          data,
+          expectedRevision: _libraryRevision,
+        );
+      } catch (error) {
+        debugPrint('FOLIO Profile: $error');
+        if (mounted) {
+          message(error.toString());
+          unawaited(_loadLibrary());
+        }
+      }
+    });
+  }
+
+  void changeDock(List<String> ids) {
+    // Replace only the visible app slots. Keep folders, missing apps and overflow.
+    final visible = selected.map((e) => e.id).toSet();
+    final result = <String>[];
+    var i = 0;
+    for (final id in pins) {
+      if (visible.contains(id)) {
+        if (i < ids.length) result.add(ids[i++]);
+      } else if (!ids.contains(id)) {
+        result.add(id);
+      }
+    }
+    result.addAll(ids.skip(i));
+    setState(() {
+      pins = result;
+      customPins = true;
+    });
+    _saveLibrary({'dock': result});
+  }
+
   final weather = WeatherService();
   Timer? clock;
   final minute = ValueNotifier(DateTime.now());
@@ -158,8 +258,17 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
   final library = _Library();
   FolioLanguages get lang => widget.languages;
   void updateLibrary(VoidCallback action) {
+    final before = library.encode();
+    final oldDock = pins;
     _lastItems = null;
-    change(action);
+    setState(action);
+    final changes = library.encode();
+    changes.removeWhere(
+      (key, value) => jsonEncode(before[key]) == jsonEncode(value),
+    );
+    if (!listEquals(oldDock, pins)) changes['dock'] = pins;
+    _saveLibrary(changes);
+    m.refresh();
   }
 
   String? expandedGroup;
@@ -316,6 +425,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
 
   Future<void> load() async {
     try {
+      await _loadLibrary();
       final raw = (await store.read(keys: ['folio.v1'])).values['folio.v1'];
       if (raw is! String || !mounted) return;
       final a = jsonDecode(raw) as Map;
@@ -341,9 +451,6 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
             : _defaultCopy;
         icons = a['icons'];
         h12 = a['h12'];
-        customPins = a['custom'];
-        pins = List<String>.from(a['pins']);
-        recent = List<String>.from(a['recent']);
         sections = List<String>.from(a['cards'])
             .where(Today.options.contains)
             .toSet()
@@ -371,7 +478,6 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
         palette.restore(a);
         loopGroups = a['loopGroups'] == true;
         edgePixels = a['edgePixels'] is int ? a['edgePixels'] as int : null;
-        library.restore(a['library']);
         lang.restore(a);
         _lastItems = null;
         indexSensitivity =
@@ -394,9 +500,6 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
           'preferredPlayer': preferredPlayer,
           'coverText': copy,
           'icons': icons,
-          'pins': pins,
-          'recent': recent,
-          'custom': customPins,
           'cards': sections,
           'cardOrder': cardOrder,
           'swapGestures': swapGestures,
@@ -412,7 +515,6 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
           'searchSplit': m.searchSplit,
           'edgePixels': edgePixels,
           'loopGroups': loopGroups,
-          'library': library.encode(),
           ...lang.encode(),
           'indexSensitivity': indexSensitivity,
           'sun': m.sun,
@@ -730,7 +832,6 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
         entry.id,
         ...recent.where((id) => id != entry.id),
       ].take(6).toList();
-      save();
       home();
     } catch (e) {
       if (mounted) message(lang.menu.openFailed(entry.name));
@@ -741,6 +842,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
       ? pins
             .map((id) => apps.where((a) => a.id == id).firstOrNull)
             .whereType<Entry>()
+            .take(4)
             .toList()
       : [
           for (final role in [
@@ -839,7 +941,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
                     height: pageHeight,
                     child: MediaQuery.withNoTextScaling(
                       child: DefaultTextStyle(
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontFamily: 'serif',
                           fontSize: 16,
                           color: ink,

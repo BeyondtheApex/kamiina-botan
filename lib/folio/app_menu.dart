@@ -12,12 +12,12 @@ extension AppActions on _HomeState {
               app,
               edit: IconButton(
                 tooltip: lang.menu.editNames,
-                icon: const Icon(Icons.edit_outlined, size: 20, color: ink),
+                icon: Icon(Icons.edit_outlined, size: 20, color: ink),
                 onPressed: () => choose('names'),
               ),
               add: IconButton(
                 tooltip: lang.menu.addToFolder,
-                icon: const Icon(Icons.add, color: rose),
+                icon: Icon(Icons.add, color: rose),
                 onPressed: () => choose('add'),
               ),
             ),
@@ -26,13 +26,13 @@ extension AppActions on _HomeState {
               app.canRequestUninstall ? () => choose('remove') : null,
               danger: true,
               trailing: app.canRequestUninstall
-                  ? const Icon(Icons.delete_outline, color: rose, size: 20)
+                  ? Icon(Icons.delete_outline, color: rose, size: 20)
                   : txt(lang.menu.cannotUninstall, 13),
             ),
             _option(
               lang.menu.hideApp,
               () => choose('hide'),
-              trailing: const Icon(
+              trailing: Icon(
                 Icons.visibility_off_outlined,
                 size: 20,
                 color: ink,
@@ -194,7 +194,7 @@ extension AppActions on _HomeState {
               AnimatedRotation(
                 turns: expanded ? 0.25 : 0,
                 duration: const Duration(milliseconds: 180),
-                child: const Icon(Icons.chevron_right, size: 17, color: ink),
+                child: Icon(Icons.chevron_right, size: 17, color: ink),
               ),
             ],
           ),
@@ -249,7 +249,6 @@ class _NameTagsState extends State<_NameTags> {
     final index = editing ?? tags.length;
     String? problem;
     if (v.isEmpty) problem = widget.lang.menu.enterName;
-    if (index >= 17) problem = widget.lang.menu.aliasLimit;
     if (v.length > (index == 0 ? 128 : 64))
       problem = widget.lang.menu.tagTooLong;
     if (tags.asMap().entries.any((e) => e.key != index && e.value == v))

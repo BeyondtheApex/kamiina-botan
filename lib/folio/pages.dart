@@ -51,7 +51,7 @@ extension Pages on _HomeState {
                   TextSpan(
                     children: [
                       TextSpan(text: h),
-                      const TextSpan(
+                      TextSpan(
                         text: ':',
                         style: TextStyle(
                           color: rose,
@@ -145,7 +145,7 @@ extension Pages on _HomeState {
                       copy[2].isEmpty ? 'Index' : copy[2],
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontFamily: 'serif',
                         fontSize: 26,
                         fontStyle: FontStyle.italic,
@@ -157,7 +157,7 @@ extension Pages on _HomeState {
                 ),
               ),
             const SizedBox(width: 5),
-            const Icon(Icons.north_east, size: 17, color: rose),
+            Icon(Icons.north_east, size: 17, color: rose),
           ],
         ),
       ),
@@ -413,7 +413,7 @@ extension Pages on _HomeState {
           launch(first);
         }
       },
-      style: const TextStyle(fontSize: 21, color: ink, fontFamily: 'serif'),
+      style: TextStyle(fontSize: 21, color: ink, fontFamily: 'serif'),
       decoration: InputDecoration(
         hintText: lang.menu.findApp,
         prefixIcon: const Icon(Icons.search, size: 22),

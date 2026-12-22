@@ -184,7 +184,7 @@ extension PlaybackControls on _HomeState {
                   contentPadding: EdgeInsets.zero,
                   title: txt(app.launcherLabel(context.strings), 18),
                   trailing: app.id == preferredPlayer
-                      ? const Icon(Icons.check, color: rose)
+                      ? Icon(Icons.check, color: rose)
                       : null,
                   onTap: () => Navigator.pop(c, app.id),
                 );
@@ -232,7 +232,7 @@ extension PlaybackControls on _HomeState {
                   openPlayer,
                   Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.music_note_outlined,
                         color: rose,
                         size: 21,

@@ -119,7 +119,7 @@ class _WeatherCardState extends State<_WeatherCard>
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
                           Flexible(child: txt(service.city?.name ?? 'Local')),
-                          const Icon(Icons.expand_more, size: 18, color: rose),
+                          Icon(Icons.expand_more, size: 18, color: rose),
                         ],
                       ),
                       txt(
@@ -141,7 +141,7 @@ class _WeatherCardState extends State<_WeatherCard>
                 height: 34,
                 child: Row(
                   children: [
-                    const Icon(Icons.place_outlined, size: 16, color: rose),
+                    Icon(Icons.place_outlined, size: 16, color: rose),
                     txt(' Open-Meteo', 12, true),
                   ],
                 ),
@@ -157,7 +157,7 @@ class _WeatherCardState extends State<_WeatherCard>
                   children: [
                     txt(detail, 12, true, service.failed ? rose : ink),
                     const SizedBox(width: 6),
-                    const Icon(Icons.refresh, size: 17, color: rose),
+                    Icon(Icons.refresh, size: 17, color: rose),
                   ],
                 ),
               ),

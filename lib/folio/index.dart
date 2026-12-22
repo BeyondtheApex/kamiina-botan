@@ -215,7 +215,7 @@ class _IndexDirectoryState extends State<_IndexDirectory>
       width: 23,
       height: 23,
       alignment: Alignment.center,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: rose,
         borderRadius: BorderRadius.only(
           topLeft: Radius.circular(13),

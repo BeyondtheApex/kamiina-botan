@@ -38,10 +38,7 @@ extension EditionEditors on _HomeState {
       if (i < 0) return;
       ids[i] = chosen.id;
     }
-    change(() {
-      customPins = true;
-      pins = ids;
-    });
+    changeDock(ids);
   }
 
   Widget favorites(List<Entry> items) => Column(
@@ -71,14 +68,10 @@ extension EditionEditors on _HomeState {
             ),
             IconButton(
               tooltip: lang.menu.removeShortcut,
-              icon: const Icon(Icons.remove, size: 19, color: ink),
-              onPressed: () => change(() {
-                customPins = true;
-                pins = items
-                    .where((a) => a.id != app.id)
-                    .map((a) => a.id)
-                    .toList();
-              }),
+              icon: Icon(Icons.remove, size: 19, color: ink),
+              onPressed: () => changeDock(
+                items.where((a) => a.id != app.id).map((a) => a.id).toList(),
+              ),
             ),
           ],
         ),
@@ -222,7 +215,7 @@ class _PinPickerState extends State<_PinPicker> {
                   return ListTile(
                     contentPadding: EdgeInsets.zero,
                     title: txt(a.launcherLabel(context.strings), 18),
-                    trailing: const Icon(Icons.add, color: rose),
+                    trailing: Icon(Icons.add, color: rose),
                     onTap: () => Navigator.pop(context, a),
                   );
                 },

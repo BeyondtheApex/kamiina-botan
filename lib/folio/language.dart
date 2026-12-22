@@ -3,7 +3,7 @@ part of 'home.dart';
 extension _LanguageLabels on FolioLanguages {
   Widget hint(String? value) => value == null
       ? const SizedBox.shrink()
-      : Text(value, style: const TextStyle(fontSize: 13, color: ink));
+      : Text(value, style: TextStyle(fontSize: 13, color: ink));
 
   String cardLabel(String key) => switch (key) {
     'Weather' => menu.weather,
