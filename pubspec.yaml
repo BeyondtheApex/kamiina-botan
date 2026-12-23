@@ -1,6 +1,6 @@
 name: search_home
 description: 支持端侧 Dart 桌面项目的 Android Launcher
-version: 0.3.1+5
+version: 0.3.2+6
 publish_to: none
 environment:
   sdk: ^3.14.0
