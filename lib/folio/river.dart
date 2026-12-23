@@ -372,8 +372,11 @@ class _WakeBackdropState extends State<WakeBackdrop>
             event.action == ScreenAction.userPresent)) {
       // Start only once. A later USER_PRESENT must never replay the cover.
       debugPrint('FOLIO wake cover showing after ${event.action.name}');
-      _release = Timer(const Duration(milliseconds: 400), () {
+      // On SM-S9480 the wallpaper leash remained transparent for up to
+      // 887 ms after resume, long after the surface reported ready.
+      _release = Timer(const Duration(milliseconds: 1100), () {
         if (!m.visible) return _clear();
+        debugPrint('FOLIO wake cover fading');
         _fade.reverse();
       });
     }

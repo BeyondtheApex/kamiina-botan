@@ -139,7 +139,9 @@ Future<void> verifyWake() async {
     await expectCover(ScreenAction.screenOff, true);
     await expectCover(ScreenAction.screenOn, true);
     await expectCover(ScreenAction.userPresent, true);
-    await Future<void>.delayed(const Duration(milliseconds: 780));
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    await expectCover(ScreenAction.desktopFocus, true);
+    await Future<void>.delayed(const Duration(milliseconds: 550));
     await expectCover(ScreenAction.userPresent, false);
     binding.handleMemoryPressure();
     await expectCover(ScreenAction.screenOff, false);
