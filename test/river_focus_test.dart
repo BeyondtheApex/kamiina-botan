@@ -129,16 +129,20 @@ Future<void> verifyWake() async {
     }
 
     await expectCover(ScreenAction.desktopPause, false);
+    binding.handleMemoryPressure();
     await expectCover(ScreenAction.desktopResume, false);
+    await expectCover(ScreenAction.desktopPause, false);
+    binding.handleMemoryPressure();
     await expectCover(ScreenAction.screenOff, true);
+    binding.handleMemoryPressure();
     await expectCover(ScreenAction.desktopResume, true);
     await expectCover(ScreenAction.screenOff, true);
     await expectCover(ScreenAction.screenOn, true);
     await expectCover(ScreenAction.userPresent, true);
     await Future<void>.delayed(const Duration(milliseconds: 780));
     await expectCover(ScreenAction.userPresent, false);
-    await expectCover(ScreenAction.screenOff, true);
     binding.handleMemoryPressure();
+    await expectCover(ScreenAction.screenOff, false);
     await expectCover(ScreenAction.desktopResume, false);
   } finally {
     ui.Image.onCreate = previous;

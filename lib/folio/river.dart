@@ -332,6 +332,7 @@ class _WakeBackdropState extends State<WakeBackdrop>
   _CoverKey? _key;
   int _generation = 0;
   bool _armed = false;
+  bool _paused = false;
   Motion get m => widget.motion;
   _CoverKey get _current => (m.botan, m.near, m.shadows, m.sun, m.canopy);
 
@@ -352,12 +353,16 @@ class _WakeBackdropState extends State<WakeBackdrop>
 
   void _screen(ScreenEvent event) {
     if (!mounted) return;
+    if (event.action == ScreenAction.desktopPause) _paused = true;
+    if (event.action == ScreenAction.desktopResume) _paused = false;
     if (event.action == ScreenAction.screenOff) {
       _cancel();
       if (_crop != null && _key == _current) {
         _fade.value = 1;
         _armed = true;
         debugPrint('FOLIO wake cover armed');
+      } else {
+        debugPrint('FOLIO wake cover not cached');
       }
       setState(() {});
     } else if (_armed &&
@@ -366,6 +371,7 @@ class _WakeBackdropState extends State<WakeBackdrop>
             event.action == ScreenAction.screenOn ||
             event.action == ScreenAction.userPresent)) {
       // Start only once. A later USER_PRESENT must never replay the cover.
+      debugPrint('FOLIO wake cover showing after ${event.action.name}');
       _release = Timer(const Duration(milliseconds: 400), () {
         if (!m.visible) return _clear();
         _fade.reverse();
@@ -391,7 +397,7 @@ class _WakeBackdropState extends State<WakeBackdrop>
         !m.visible ||
         m.page != PageId.home)
       return;
-    _prepare = Timer(const Duration(seconds: 2), () {
+    _prepare = Timer(const Duration(milliseconds: 900), () {
       _prepare = null;
       if (m.visible && m.paired && m.page == PageId.home && !_armed) {
         unawaited(_flatten());
@@ -465,8 +471,12 @@ class _WakeBackdropState extends State<WakeBackdrop>
 
   @override
   void didHaveMemoryPressure() {
+    // Flutter also sends this for Android TRIM_MEMORY_UI_HIDDEN, which
+    // can precede SCREEN_OFF. Keep only the flattened crop across a pause.
+    if (_crop != null && (_paused || !m.visible || _armed)) return;
     _drop();
     _clear();
+    _schedule();
   }
 
   @override
