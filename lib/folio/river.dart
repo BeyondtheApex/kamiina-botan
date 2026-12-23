@@ -5,8 +5,11 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:launcher_sdk/astc.dart';
+import 'package:launcher_sdk/launcher_sdk.dart'
+    show LiveWallpaper, ScreenAction, ScreenEvent;
 
 import 'motion.dart';
+import 'paper_effects.dart';
 
 const riverTeal = Color(0xff548489);
 const sakura = Color(0xffcc8599);
@@ -68,21 +71,30 @@ class Framing {
     148.1 + 251.9 * w,
     123 + 288 * w - 255 * extra,
   );
+  // Pan and zoom the same painted detail during Today. Source planes
+  // retain their home scale and the outer viewport clips the result.
+  Rect detailScene(bool botan) {
+    final side = _detailSide(botan, w);
+    return botan
+        ? Rect.fromLTWH(-243 + 196 * w, -81 + 61 * w, side, side)
+        : Rect.fromLTWH(-47 - 11 * w, -171 + 94 * w - 70 * extra, side, side);
+  }
+
   double get edition => pageHeight * (1 - c) + 186.4 * c;
   Rect get drawerPanel => switching
       ? sharedPanel
       : Rect.fromLTWH((d - 1) * drawerWidth, 0, drawerWidth, pageHeight);
   Rect get searchPanel =>
       Rect.fromLTWH((s - 1) * searchWidth, 0, searchWidth, pageHeight);
-  // System wallpaper sampling sees only the ink left exposed by the panels.
-  Rect get aperture => main.intersect(
-    Rect.fromLTRB(
-      math.max(drawerPanel.right, searchPanel.right),
-      0,
-      400,
-      math.min(shelf, edition),
-    ),
+  // The wallpaper art and the launcher's cover share this cutout. The
+  // paper and floating bubbles underneath continue across the whole screen.
+  Rect get exposed => Rect.fromLTRB(
+    math.max(drawerPanel.right, searchPanel.right),
+    0,
+    400,
+    math.min(shelf, edition),
   );
+  Rect get aperture => main.intersect(exposed);
   double get fade => switching ? 0 : ((s + w) * Motion.fadeFactor).clamp(0, 1);
   Rect get river => scene(false);
   Rect scene(bool botan) {
@@ -120,7 +132,20 @@ class River extends StatelessWidget {
           : View.of(context).physicalSize.width,
     );
     // One opaque sheet spans the surface even between fractional slide frames.
-    return detail ? slide : ColoredBox(color: paper, child: slide);
+    if (detail) return slide;
+    return ColoredBox(
+      color: paper,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          PaperEffects(
+            settings: motion.effects,
+            dark: paper.computeLuminance() < .3,
+          ),
+          slide,
+        ],
+      ),
+    );
   }
 }
 
@@ -265,6 +290,240 @@ class _Lighting {
   }
 }
 
+Future<ui.Image> _plane(bool botan, int i, int? width) async {
+  final path = 'assets/folio/${botan ? "botan" : "ibuki"}-$i.webp';
+  final bytes = await rootBundle.load(path);
+  final codec = await ui.instantiateImageCodec(
+    bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+    targetWidth: width,
+  );
+  try {
+    return (await codec.getNextFrame()).image;
+  } finally {
+    codec.dispose();
+  }
+}
+
+// On One UI, fingerprint wake can fade the system wallpaper independently
+// of HomeActivity, after the wallpaper has already reported a valid surface.
+// Keep just the current cover crop, with the same lighting and a neutral pose.
+class WakeBackdrop extends StatefulWidget {
+  const WakeBackdrop(this.motion, {super.key, this.events});
+  final Motion motion;
+  final Stream<ScreenEvent>? events;
+  @override
+  State<WakeBackdrop> createState() => _WakeBackdropState();
+}
+
+typedef _CoverKey = (bool, bool, bool, double, double);
+
+class _WakeBackdropState extends State<WakeBackdrop>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+  late final _fade =
+      AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 180),
+      )..addStatusListener((status) {
+        if (status == AnimationStatus.dismissed && mounted && _armed) _clear();
+      });
+  late final StreamSubscription<ScreenEvent> _events;
+  Timer? _prepare, _release;
+  ui.Image? _crop;
+  _CoverKey? _key;
+  int _generation = 0;
+  bool _armed = false;
+  Motion get m => widget.motion;
+  _CoverKey get _current => (m.botan, m.near, m.shadows, m.sun, m.canopy);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _events = (widget.events ?? LiveWallpaper.screenEvents).listen(_screen);
+    _schedule();
+  }
+
+  @override
+  void didUpdateWidget(WakeBackdrop oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_armed && (m.page != PageId.home || _key != _current)) _cancel();
+    _schedule();
+  }
+
+  void _screen(ScreenEvent event) {
+    if (!mounted) return;
+    if (event.action == ScreenAction.screenOff) {
+      _cancel();
+      if (_crop != null && _key == _current) {
+        _fade.value = 1;
+        _armed = true;
+        debugPrint('FOLIO wake cover armed');
+      }
+      setState(() {});
+    } else if (_armed &&
+        _release == null &&
+        (event.action == ScreenAction.desktopResume ||
+            event.action == ScreenAction.screenOn ||
+            event.action == ScreenAction.userPresent)) {
+      // Start only once. A later USER_PRESENT must never replay the cover.
+      _release = Timer(const Duration(milliseconds: 400), () {
+        if (!m.visible) return _clear();
+        _fade.reverse();
+      });
+    }
+  }
+
+  void _cancel() {
+    _armed = false;
+    _release?.cancel();
+    _release = null;
+    _fade.stop();
+  }
+
+  void _clear() => setState(_cancel);
+
+  void _schedule() {
+    if (_key != null && _key != _current) _drop();
+    if (_key != null ||
+        _armed ||
+        _prepare != null ||
+        !m.paired ||
+        !m.visible ||
+        m.page != PageId.home)
+      return;
+    _prepare = Timer(const Duration(seconds: 2), () {
+      _prepare = null;
+      if (m.visible && m.paired && m.page == PageId.home && !_armed) {
+        unawaited(_flatten());
+      }
+    });
+  }
+
+  Future<void> _flatten() async {
+    final id = ++_generation;
+    _key = _current;
+    final images = <int, ui.Image>{};
+    final lighting = _Lighting();
+    final botan = m.botan;
+    const width = 720;
+    bool active() =>
+        mounted &&
+        id == _generation &&
+        m.page == PageId.home &&
+        m.visible &&
+        m.paired &&
+        _key == _current;
+    try {
+      for (var i = 0; i < 6; i++) {
+        if (!active()) return;
+        images[i] = await _plane(botan, i, width);
+      }
+      if (!active()) return;
+      final rect = Framing(m).main;
+      const scale = width / 400;
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder)..translate(0, -rect.top * scale);
+      _PaintRiver(m, false, images, lighting, botan, 1).draw(
+        canvas,
+        const Size(width * 1.0, pageHeight * scale),
+        neutral: true,
+      );
+      final picture = recorder.endRecording();
+      try {
+        final crop = await picture.toImage(
+          width,
+          (rect.height * scale).round(),
+        );
+        if (!mounted || id != _generation || _key != _current) {
+          crop.dispose();
+        } else {
+          _crop = crop;
+          debugPrint('FOLIO wake cover prepared');
+        }
+      } finally {
+        picture.dispose();
+      }
+    } catch (error) {
+      debugPrint('FOLIO wake cover unavailable: $error');
+    } finally {
+      if (id == _generation && _crop == null) _key = null;
+      for (final image in images.values) {
+        image.dispose();
+      }
+      lighting.dispose();
+    }
+  }
+
+  void _drop() {
+    _generation++;
+    _prepare?.cancel();
+    _prepare = null;
+    _key = null;
+    _crop?.dispose();
+    _crop = null;
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    _drop();
+    _clear();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _events.cancel();
+    _cancel();
+    _drop();
+    _fade.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_armed || _crop == null || m.page != PageId.home) {
+      return m.localRiver ? River(m) : const SizedBox.shrink();
+    }
+    return IgnorePointer(
+      child: FadeTransition(
+        opacity: _fade,
+        child: ColoredBox(
+          color: paper,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (m.desktopPaper)
+                PaperEffects(
+                  settings: m.effects,
+                  dark: paper.computeLuminance() < .3,
+                ),
+              FittedBox(
+                fit: BoxFit.fill,
+                child: SizedBox(
+                  width: 400,
+                  height: pageHeight,
+                  child: Stack(
+                    children: [
+                      Positioned.fromRect(
+                        rect: Framing(m).main,
+                        child: RawImage(
+                          image: _crop,
+                          fit: BoxFit.fill,
+                          filterQuality: FilterQuality.low,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _RiverState extends State<_Scene> with WidgetsBindingObserver {
   final lighting = _Lighting();
   Map<int, ui.Image> images = {};
@@ -334,16 +593,7 @@ class _RiverState extends State<_Scene> with WidgetsBindingObserver {
             debugPrint('FOLIO ASTC fallback $path $error');
           }
         }
-        final bytes = await rootBundle.load(path);
-        final codec = await ui.instantiateImageCodec(
-          bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
-          targetWidth: widget.detail ? 960 : null,
-        );
-        try {
-          fresh[i] = (await codec.getNextFrame()).image;
-        } finally {
-          codec.dispose();
-        }
+        fresh[i] = await _plane(next, i, widget.detail ? 960 : null);
       }
       if (!mounted || request != _loadId) return;
       lighting.dispose();
@@ -412,11 +662,34 @@ class _RiverState extends State<_Scene> with WidgetsBindingObserver {
         if (size != null && !size.isEmpty) painter.warmFocus(size);
       });
     }
-    return RepaintBoundary(
+    final art = RepaintBoundary(
       child: CustomPaint(painter: painter, size: Size.infinite),
     );
+    if (widget.detail) {
+      final rect = Framing(widget.motion).detailScene(widget.botan);
+      final side = _detailSide(widget.botan, 0);
+      final scale = rect.width / side;
+      return OverflowBox(
+        alignment: Alignment.topLeft,
+        minWidth: side,
+        maxWidth: side,
+        minHeight: side,
+        maxHeight: side,
+        child: Transform(
+          transform: Matrix4.identity()
+            ..translateByDouble(rect.left, rect.top, 0, 1)
+            ..scaleByDouble(scale, scale, 1, 1),
+          child: art,
+        ),
+      );
+    }
+    // Fade the illustration into the actual background, including its folds.
+    return Opacity(opacity: 1 - Framing(widget.motion).fade, child: art);
   }
 }
+
+double _detailSide(bool botan, double w) =>
+    botan ? 420 + 80 * w : 437 + 155 * w;
 
 class _PaintRiver extends CustomPainter {
   _PaintRiver(
@@ -429,14 +702,13 @@ class _PaintRiver extends CustomPainter {
   ) : _stable =
           m.page == PageId.home ||
               m.changingCharacter ||
-              (detail && m.page != PageId.today && Framing(m).narrow == 0)
+              (detail && Framing(m).narrow == 0)
           ? (m.near, m.shadows, m.sun, m.canopy, m.amount, lighting.generation)
           : null,
       super(repaint: m.tilt);
 
-  // Moving a character or fading the detail strip leaves its artwork fixed.
-  // Today reframes the strip and a wide Index changes its parallax. Sensor
-  // updates repaint independently through m.tilt.
+  // Today changes the transform outside the boundary. A wide Index changes
+  // parallax, and sensor updates repaint independently through m.tilt.
   final (bool, bool, double, double, double, int)? _stable;
   final Motion m;
   final bool detail;
@@ -458,8 +730,6 @@ class _PaintRiver extends CustomPainter {
   // For the detail strip only, keep a fixed blur in image space across
   // Today. Use the midpoint of the two framing sizes as the reference.
   // The sharp layers still sample their original 960 px images.
-  double _detailSide(double w) => botan ? 420 + 80 * w : 437 + 155 * w;
-
   int _pixels(Size size, double side) => detail
       ? 640
       : (side * size.width * pixelRatio / 400).ceil().clamp(1, 1280);
@@ -469,7 +739,9 @@ class _PaintRiver extends CustomPainter {
       : (botan ? const [2.4, 2.1, 1.8][i] : const [2.4, 1.8, 1.65][i]);
 
   void warmFocus(Size size) {
-    final side = detail ? _detailSide(.5) : Framing(m).scene(botan).width;
+    final side = detail
+        ? _detailSide(botan, .5)
+        : Framing(m).scene(botan).width;
     final pixels = _pixels(size, side);
     for (final i in images.keys) {
       if (_blur(i) > 0) _focused(i, pixels, side);
@@ -483,18 +755,17 @@ class _PaintRiver extends CustomPainter {
       ? (m.sun, m.canopy)
       : null;
 
-  ui.Image _focused(int i, int pixels, double side) =>
-      lighting.focus(
-        i,
-        images[i]!,
-        _light(i),
-        _source,
-        pixels,
-        detail ? _detailSide(.5) : side,
-        // Tuned against the live detail filter on the phone. At 640 px
-        // the offscreen pass otherwise leaves distant foliage too sharp.
-        detail ? _blur(i) * 1.75 : _blur(i),
-      );
+  ui.Image _focused(int i, int pixels, double side) => lighting.focus(
+    i,
+    images[i]!,
+    _light(i),
+    _source,
+    pixels,
+    detail ? _detailSide(botan, .5) : side,
+    // Tuned against the live detail filter on the phone. At 640 px
+    // the offscreen pass otherwise leaves distant foliage too sharp.
+    detail ? _blur(i) * 1.75 : _blur(i),
+  );
 
   ui.Image _source(int i) {
     final light = _light(i);
@@ -597,7 +868,9 @@ class _PaintRiver extends CustomPainter {
   }
 
   @override
-  void paint(Canvas canvas, Size size) {
+  void paint(Canvas canvas, Size size) => draw(canvas, size);
+
+  void draw(Canvas canvas, Size size, {bool neutral = false}) {
     final f = Framing(m);
     if (size.isEmpty) return;
 
@@ -612,24 +885,12 @@ class _PaintRiver extends CustomPainter {
       canvas.restore();
       return;
     }
-    final scene = detail
-        ? botan
-              ? Rect.fromLTWH(
-                  -243 + 196 * f.w,
-                  -81 + 61 * f.w,
-                  _detailSide(f.w),
-                  _detailSide(f.w),
-                )
-              : Rect.fromLTWH(
-                  -47 - 11 * f.w,
-                  -171 + 94 * f.w - 70 * f.extra,
-                  _detailSide(f.w),
-                  _detailSide(f.w),
-                )
-        : f.scene(botan);
+    final scene = detail ? Offset.zero & size : f.scene(botan);
     final side = scene.width;
-    final dx = m.x * m.amount * f.horizontalMotion * (botan ? .54 : 1),
-        dy = m.y * m.amount * f.verticalMotion;
+    final dx = neutral
+            ? 0.0
+            : m.x * m.amount * f.horizontalMotion * (botan ? .54 : 1),
+        dy = neutral ? 0.0 : m.y * m.amount * f.verticalMotion;
     final layers = botan
         ? (detail ? [0, 1, 2, 5] : [0, 1, 2, 3, 4, 5])
         : (detail ? [0, 3] : [0, 1, 2, 3]);
@@ -681,9 +942,6 @@ class _PaintRiver extends CustomPainter {
         paint,
       );
       canvas.restore();
-    }
-    if (!detail && f.fade > 0) {
-      canvas.drawColor(paper.withValues(alpha: f.fade), BlendMode.srcOver);
     }
     canvas.restore();
   }

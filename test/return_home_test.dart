@@ -49,7 +49,7 @@ void main() {
     m.jump(PageId.search, 1);
     m.didChangeAppLifecycleState(AppLifecycleState.hidden);
     m.didChangeAppLifecycleState(AppLifecycleState.inactive);
-    check(m.page == PageId.search && m.position == 1, 'lock with search open');
+    check(m.page == PageId.search && m.position == 1, 'ordinary backgrounding keeps search open');
     m.didChangeAppLifecycleState(AppLifecycleState.hidden);
     m.closePanel();
     check(m.page == PageId.home && !m.running, 'launch completes after hide');

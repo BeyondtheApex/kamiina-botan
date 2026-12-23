@@ -31,8 +31,7 @@ extension Edition on _HomeState {
                   height: 52,
                   child: row([
                     txt(rate == 0 ? 'Auto' : '$rate Hz', 18),
-                    if (display.hz == rate)
-                      Icon(Icons.check, color: rose),
+                    if (display.hz == rate) Icon(Icons.check, color: rose),
                   ]),
                 ),
               ),
@@ -76,6 +75,35 @@ extension Edition on _HomeState {
     activeColor: ink,
     checkColor: paper,
   );
+  Widget paperChoice(PaperTexture texture, String label) {
+    final selected = m.paperTexture == texture;
+    return Semantics(
+      label: label,
+      button: true,
+      selected: selected,
+      inMutuallyExclusiveGroup: true,
+      child: tap(
+        () => change(() => m.paperTexture = texture),
+        Container(
+          alignment: Alignment.center,
+          width: 76,
+          height: 44,
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: selected ? rose : ink.withValues(alpha: .18),
+                width: selected ? 2 : 1,
+              ),
+            ),
+          ),
+          child: ExcludeSemantics(
+            child: txt(label, 14, false, selected ? rose : ink),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget slider(double value, ValueChanged<double> fn) => SizedBox(
     width: 145,
     child: Slider(
@@ -376,6 +404,33 @@ extension Edition on _HomeState {
                       ),
                     ),
                     setting(
+                      'Desktop paper',
+                      lang.notes?.desktopPaperHint,
+                      check(m.desktopPaper, (v) => m.desktopPaper = v),
+                    ),
+                    setting(
+                      'Paper texture',
+                      lang.notes?.paperTextureHint,
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          paperChoice(
+                            PaperTexture.foil,
+                            (lang.notes ?? lang.menu).paperFoil,
+                          ),
+                          paperChoice(
+                            PaperTexture.cotton,
+                            (lang.notes ?? lang.menu).paperCotton,
+                          ),
+                        ],
+                      ),
+                    ),
+                    setting(
+                      'Desktop bubbles',
+                      lang.notes?.desktopBubblesHint,
+                      check(m.desktopBubbles, (v) => m.desktopBubbles = v),
+                    ),
+                    setting(
                       'Parallax',
                       lang.notes?.parallaxHint,
                       slider(m.amount, (v) => m.amount = v),
@@ -504,6 +559,8 @@ extension Edition on _HomeState {
                   loopGroups = false;
                   m.speed = 1.25;
                   if (display.hz != 0) unawaited(selectRate(0));
+                  m.desktopPaper = true;
+                  m.desktopBubbles = false;
                   directSwitch = true;
                   swapGestures = false;
                   if (LauncherHost.available) {

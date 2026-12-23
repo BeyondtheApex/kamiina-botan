@@ -262,6 +262,21 @@ class DesktopStringsEn extends DesktopStrings {
   String get languageName => 'English';
 
   @override
+  String get desktopPaperHint => 'Paper texture and pink wash';
+
+  @override
+  String get paperTextureHint => 'Home and lock screen';
+
+  @override
+  String get paperFoil => 'Foil';
+
+  @override
+  String get paperCotton => 'Cotton';
+
+  @override
+  String get desktopBubblesHint => 'Let existing bubbles drift away';
+
+  @override
   String get liveWallpaperHint => 'System wallpaper preview';
 
   @override

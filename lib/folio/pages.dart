@@ -284,22 +284,19 @@ extension Pages on _HomeState {
       rect: rect,
       child: LauncherPanelHost(
         visible: shown,
-        child: ColoredBox(
-          color: paper,
-          child: ClipRect(
-            child: Opacity(
-              opacity: switching
-                  ? (2 * f.mix - 1).abs()
-                  : ((p - .18) / .82).clamp(0, 1),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  25,
-                  page == PageId.edition ? 0 : top,
-                  page == PageId.drawer ? 12 : 25,
-                  page == PageId.search ? 0 : bottom.clamp(20, 38),
-                ),
-                child: IgnorePointer(ignoring: switching, child: panel),
+        child: ClipRect(
+          child: Opacity(
+            opacity: switching
+                ? (2 * f.mix - 1).abs()
+                : ((p - .18) / .82).clamp(0, 1),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                25,
+                page == PageId.edition ? 0 : top,
+                page == PageId.drawer ? 12 : 25,
+                page == PageId.search ? 0 : bottom.clamp(20, 38),
               ),
+              child: IgnorePointer(ignoring: switching, child: panel),
             ),
           ),
         ),
@@ -513,4 +510,15 @@ extension Pages on _HomeState {
       ],
     );
   }
+}
+
+class _CoverClip extends CustomClipper<Rect> {
+  const _CoverClip(this.exposed);
+  final Rect exposed;
+
+  @override
+  Rect getClip(Size size) => exposed;
+
+  @override
+  bool shouldReclip(_CoverClip old) => exposed != old.exposed;
 }

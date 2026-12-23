@@ -5,10 +5,9 @@ import 'package:launcher_widget_canvas/launcher_widget_canvas.dart';
 /// Today owns the page stack. The canvas supplies the live pages and keeps
 /// track of which one to edit on a long press.
 class TodayWidgetDeck extends StatefulWidget {
-  const TodayWidgetDeck({super.key, required this.pages, required this.paper});
+  const TodayWidgetDeck({super.key, required this.pages});
 
   final CanvasPages pages;
-  final Color paper;
 
   @override
   State<TodayWidgetDeck> createState() => _TodayWidgetDeckState();
@@ -118,19 +117,23 @@ class _TodayWidgetDeckState extends State<TodayWidgetDeck>
             : const AlwaysStoppedAnimation<double>(0),
         child: ExcludeSemantics(
           excluding: index != front,
-          child: IgnorePointer(
-            ignoring: index != front,
-            child: ColoredBox(color: widget.paper, child: page),
-          ),
+          child: IgnorePointer(ignoring: index != front, child: page),
         ),
         builder: (_, child) {
           final bounds = moving ? _upper : _lower;
-          return Transform.translate(
-            offset: bounds.topLeft,
-            child: Transform.scale(
-              alignment: Alignment.topLeft,
-              scale: bounds.width / _size.width,
-              child: child,
+          final overlap = index != front && _moving.value != null
+              ? bounds.intersect(moving ? _lower : _upper)
+              : Rect.zero;
+          return ClipPath(
+            clipBehavior: overlap.isEmpty ? Clip.none : Clip.hardEdge,
+            clipper: _CardOverlap(overlap),
+            child: Transform.translate(
+              offset: bounds.topLeft,
+              child: Transform.scale(
+                alignment: Alignment.topLeft,
+                scale: bounds.width / _size.width,
+                child: child,
+              ),
             ),
           );
         },
@@ -160,4 +163,19 @@ class _TodayWidgetDeckState extends State<TodayWidgetDeck>
       ),
     );
   }
+}
+
+// A transparent front page must still hide the widgets directly beneath it.
+class _CardOverlap extends CustomClipper<Path> {
+  const _CardOverlap(this.overlap);
+  final Rect overlap;
+
+  @override
+  Path getClip(Size size) => Path()
+    ..fillType = PathFillType.evenOdd
+    ..addRect(Offset.zero & size)
+    ..addRect(overlap);
+
+  @override
+  bool shouldReclip(_CardOverlap old) => overlap != old.overlap;
 }

@@ -2,13 +2,16 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/widgets.dart';
+import 'package:launcher_sdk/launcher_sdk.dart' show ScreenAction, ScreenEvent;
 import 'package:launcher_widget_canvas/launcher_widget_canvas.dart';
 import 'package:material_ui/material_ui.dart' show IconButton, TextField;
 import 'package:search_home/app_directory.dart';
 import 'package:search_home/catalog.dart';
 import 'package:search_home/folio/home.dart';
 import 'package:search_home/folio/motion.dart';
+import 'package:search_home/folio/paper_effects.dart';
 import 'package:search_home/folio/river.dart';
 import 'package:search_home/folio/today_widget_deck.dart';
 import 'package:search_home/folio/weather.dart';
@@ -71,11 +74,15 @@ Future<void> verify() async {
     exit(1);
   };
   final directory = GlobalKey();
+  final capture = GlobalKey();
   final keyboard = ValueNotifier(0.0);
   runApp(
     ValueListenableBuilder(
       valueListenable: keyboard,
-      child: AppDirectory(key: directory, child: const FolioHome()),
+      child: RepaintBoundary(
+        key: capture,
+        child: AppDirectory(key: directory, child: const FolioHome()),
+      ),
       builder: (_, height, child) => MediaQuery(
         data: MediaQueryData(
           size: const Size(400, 860),
@@ -118,6 +125,34 @@ Future<void> verify() async {
   );
   home.clock.cancel(); // Advance the minute explicitly below.
   final Motion motion = home.m;
+  check(
+    motion.effects.value.paper && !motion.effects.value.bubbles,
+    'Missing preferences should use the desktop defaults',
+  );
+  for (final paper in [true, false]) {
+    for (final bubbles in [true, false]) {
+      motion.restoreArtwork({'desktopPaper': paper, 'desktopBubbles': bubbles});
+      motion.syncPaper();
+      final state = motion.effects.value;
+      check(
+        state.paper == paper && state.bubbles == bubbles,
+        'Restored desktop settings were coupled',
+      );
+    }
+  }
+  motion.restoreArtwork({'paperTexture': 'cotton', 'desktopPaper': false});
+  motion.syncPaper();
+  check(
+    motion.effects.value.texture == PaperTexture.cotton &&
+        !motion.effects.value.paper,
+    'Cotton must remain selected even with desktop paper off',
+  );
+  motion.restoreArtwork({});
+  motion.syncPaper();
+  check(
+    motion.effects.value.texture == PaperTexture.foil,
+    'Legacy profile texture',
+  );
   final GlobalKey index = home.directory, canvas = home.sys;
   Future<void> frame(PageId page, double position) async {
     motion.jump(page, position);
@@ -141,6 +176,33 @@ Future<void> verify() async {
   }
 
   await publish(260);
+  await frame(PageId.search, 1);
+  home.input.text = 'sample';
+  for (final action in [
+    ScreenAction.desktopBlur,
+    ScreenAction.desktopPause,
+    ScreenAction.desktopResume,
+    ScreenAction.desktopFocus,
+  ]) {
+    home.onScreenEvent(ScreenEvent(action, 0, false));
+  }
+  check(
+    motion.page == PageId.search && home.input.text == 'sample',
+    'Recents and focus changes must keep the open panel',
+  );
+  home.onScreenEvent(const ScreenEvent(ScreenAction.screenOff, 1, false));
+  await binding.endOfFrame;
+  check(
+    motion.page == PageId.home &&
+        motion.position == 0 &&
+        home.input.text == '' &&
+        home.searchTerm.value == '',
+    'Unlock reset must close search and clear the query',
+  );
+  await frame(PageId.drawer, 1);
+  home.onScreenEvent(const ScreenEvent(ScreenAction.userPresent, 2, false));
+  await binding.endOfFrame;
+  check(motion.page == PageId.home, 'USER_PRESENT must also reset the cover');
   final positions = [
     for (var i = 1; i <= 24; i++) i / 24,
     for (var i = 23; i >= 1; i--) i / 24,
@@ -486,4 +548,41 @@ Future<void> verify() async {
     canvas.currentState != null && !identical(state, canvas.currentState),
     'Canvas did not recover after memory pressure',
   );
+
+  // Without a local River the panel margins must be transparent to Android.
+  // Sample the moving edge too, where the old cover and detail used to bleed.
+  motion.paired = true;
+  for (final page in [
+    PageId.drawer,
+    PageId.search,
+    PageId.edition,
+    PageId.today,
+    PageId.switching,
+  ]) {
+    for (final p in [.15, .35, 1.0]) {
+      await frame(page, p);
+      final f = Framing(motion);
+      final boundary =
+          capture.currentContext!.findRenderObject() as RenderRepaintBoundary;
+      final image = await boundary.toImage(pixelRatio: .5);
+      try {
+        final pixels = (await image.toByteData())!;
+        final side = f.exposed.left > 0;
+        final x = ((side ? f.exposed.left - 5 : 5) * image.width / 400).floor();
+        final top = side
+            ? 0
+            : (f.exposed.bottom * image.height / pageHeight).ceil();
+        var clear = 0;
+        for (int y = top; y < image.height; y++) {
+          if (pixels.getUint8((y * image.width + x) * 4 + 3) == 0) clear++;
+        }
+        check(
+          clear >= (image.height - top) * .98,
+          '$page at $p covered the wallpaper ($clear / ${image.height - top} clear)',
+        );
+      } finally {
+        image.dispose();
+      }
+    }
+  }
 }

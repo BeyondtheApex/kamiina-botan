@@ -256,6 +256,21 @@ class DesktopStringsZh extends DesktopStrings {
   String get languageName => '中文';
 
   @override
+  String get desktopPaperHint => '桌面纸纹与粉色晕染';
+
+  @override
+  String get paperTextureHint => '桌面与锁屏共用';
+
+  @override
+  String get paperFoil => '细压纹';
+
+  @override
+  String get paperCotton => '纯棉版画纸';
+
+  @override
+  String get desktopBubblesHint => '桌面气泡，关闭后自然飘走';
+
+  @override
   String get liveWallpaperHint => '系统动态壁纸';
 
   @override

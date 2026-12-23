@@ -18,6 +18,7 @@ import 'languages.dart';
 import 'media_controls.dart';
 import 'motion.dart';
 import 'palette.dart';
+import 'paper_effects.dart' show PaperTexture;
 import 'river.dart';
 import 'today_widget_deck.dart';
 import 'weather.dart';
@@ -252,6 +253,20 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
       sections = ['Weather', 'Calendar', 'Music', 'Battery'];
   List<String> cardOrder = [...Today.options];
   bool swapGestures = false;
+  StreamSubscription<ScreenEvent>? _screen;
+
+  void onScreenEvent(ScreenEvent event) {
+    if (!mounted || !resetsCover(event)) return;
+    next = null;
+    dragging = null;
+    requestKeyboard = false;
+    openWidgetManager = false;
+    fromIndex.value = false;
+    m.jump(PageId.home, 0);
+    _panelReset?.cancel();
+    _resetPanelProgress();
+  }
+
   List<Entry>? _lastItems;
   List<Entry> apps = [];
   List<Entry> allApps = [];
@@ -304,7 +319,10 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
     m.addListener(land);
     // Ignore cursor and composing-range changes, but include programmatic clears.
     input.addListener(() => searchTerm.value = input.text.trim());
-    if (LauncherHost.available) load();
+    if (LauncherHost.available) {
+      _screen = LiveWallpaper.screenEvents.listen(onScreenEvent);
+      load();
+    }
     lifecycle = AppLifecycleListener(
       onShow: () => setForeground(true),
       onHide: () => setForeground(false),
@@ -405,6 +423,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    _screen?.cancel();
     _panelReset?.cancel();
     clock?.cancel();
     lifecycle.dispose();
@@ -518,6 +537,9 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
           ...lang.encode(),
           'indexSensitivity': indexSensitivity,
           'sun': m.sun,
+          'desktopPaper': m.desktopPaper,
+          'paperTexture': m.paperTexture.name,
+          'desktopBubbles': m.desktopBubbles,
           'swipeCharacter': m.swipeCharacter,
           'character': m.botan ? 'botan' : 'ibuki',
           FolioPalette.key: palette.encode(),
@@ -932,7 +954,10 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                if (m.localRiver) River(m),
+                if (m.samsungWake)
+                  WakeBackdrop(m)
+                else if (m.localRiver)
+                  River(m),
                 FittedBox(
                   key: const ValueKey('folio-paper'),
                   fit: BoxFit.fill,
@@ -965,104 +990,109 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
                             clipBehavior: Clip.hardEdge,
                             children: [
                               Positioned.fill(
-                                child: IgnorePointer(
-                                  ignoring: p >= .45,
-                                  child: Opacity(
-                                    opacity: coverOpacity,
-                                    child: TickerMode(
-                                      enabled: coverOpacity > 0,
-                                      child: coverPage!,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              if (f.switching || f.d + f.c + f.w < .5)
-                                Positioned.fromRect(
-                                  key: const ValueKey('folio-strip'),
-                                  rect: f.strip,
-                                  child: Opacity(
-                                    opacity: f.switching
-                                        ? f.mix
-                                        : (1 - (f.d + f.c + f.w) * 2).clamp(
-                                            0,
-                                            1,
-                                          ),
-                                    child: tap(
-                                      () {
-                                        if (m.page == PageId.search) {
-                                          back();
-                                        } else {
-                                          fromIndex.value = false;
-                                          go(PageId.search);
-                                        }
-                                      },
-                                      CharacterSlide(
-                                        m,
-                                        (botan) => AnimatedBuilder(
-                                          animation: m.tilt,
-                                          builder: (context, child) =>
-                                              Transform.translate(
-                                                offset: Offset(
-                                                  m.x * m.amount * 2,
-                                                  m.y * m.amount * 12,
-                                                ),
-                                                child: child,
-                                              ),
-                                          child: Transform.scale(
-                                            scale: 1.14,
-                                            child: Image.asset(
-                                              botan
-                                                  ? 'assets/folio/botan-leaf.jpg'
-                                                  : 'assets/folio/leaf.jpg',
-                                              // Both strips have a single authored resolution.
-                                              scale: 1,
-                                              fit: BoxFit.cover,
+                                child: ClipRect(
+                                  clipper: _CoverClip(f.exposed),
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      Positioned.fill(
+                                        child: IgnorePointer(
+                                          ignoring: p >= .45,
+                                          child: Opacity(
+                                            opacity: coverOpacity,
+                                            child: TickerMode(
+                                              enabled: coverOpacity > 0,
+                                              child: coverPage!,
                                             ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                  ),
-                                ),
-                              // Keep the decoded branch and water textures when the cover drops out.
-                              Positioned.fromRect(
-                                key: const ValueKey('folio-detail'),
-                                rect: f.detail,
-                                child: IgnorePointer(
-                                  ignoring: f.d + f.s + f.c >= .5,
-                                  child: Opacity(
-                                    // Edition's opaque paper covers the entire
-                                    // strip before its normal fade completes.
-                                    opacity: f.edition < f.detail.top - 1
-                                        ? 0
-                                        : (1 - (f.d + f.s + f.c) * 2).clamp(
-                                            0,
-                                            1,
+                                      if (f.switching || f.d + f.c + f.w < .5)
+                                        Positioned.fromRect(
+                                          key: const ValueKey('folio-strip'),
+                                          rect: f.strip,
+                                          child: Opacity(
+                                            opacity: f.switching
+                                                ? f.mix
+                                                : (1 - (f.d + f.c + f.w) * 2)
+                                                      .clamp(0, 1),
+                                            child: tap(
+                                              () {
+                                                if (m.page == PageId.search) {
+                                                  back();
+                                                } else {
+                                                  fromIndex.value = false;
+                                                  go(PageId.search);
+                                                }
+                                              },
+                                              CharacterSlide(
+                                                m,
+                                                (botan) => AnimatedBuilder(
+                                                  animation: m.tilt,
+                                                  builder: (context, child) =>
+                                                      Transform.translate(
+                                                        offset: Offset(
+                                                          m.x * m.amount * 2,
+                                                          m.y * m.amount * 12,
+                                                        ),
+                                                        child: child,
+                                                      ),
+                                                  child: Transform.scale(
+                                                    scale: 1.14,
+                                                    child: Image.asset(
+                                                      botan
+                                                          ? 'assets/folio/botan-leaf.jpg'
+                                                          : 'assets/folio/leaf.jpg',
+                                                      // Both strips have a single authored resolution.
+                                                      scale: 1,
+                                                      fit: BoxFit.cover,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
                                           ),
-                                    child: tap(() {
-                                      if (m.page == PageId.today) {
-                                        back();
-                                      } else {
-                                        go(PageId.today);
-                                      }
-                                    }, River(m, detail: true)),
+                                        ),
+                                      // Keep the decoded branch and water textures when the cover drops out.
+                                      Positioned.fromRect(
+                                        key: const ValueKey('folio-detail'),
+                                        rect: f.detail,
+                                        child: IgnorePointer(
+                                          ignoring: f.d + f.s + f.c >= .5,
+                                          child: Opacity(
+                                            opacity:
+                                                !f.exposed.overlaps(f.detail)
+                                                ? 0
+                                                : (1 - (f.d + f.s + f.c) * 2)
+                                                      .clamp(0, 1),
+                                            child: tap(() {
+                                              if (m.page == PageId.today) {
+                                                back();
+                                              } else {
+                                                go(PageId.today);
+                                              }
+                                            }, River(m, detail: true)),
+                                          ),
+                                        ),
+                                      ),
+                                      if (m.page == PageId.drawer ||
+                                          (tapToFocus &&
+                                              (m.page == PageId.home ||
+                                                  m.page == PageId.edition)))
+                                        Positioned.fromRect(
+                                          rect: f.main,
+                                          child: tap(() {
+                                            if (m.page == PageId.drawer) {
+                                              back();
+                                            } else {
+                                              change(() => m.near = !m.near);
+                                            }
+                                          }, const SizedBox.expand()),
+                                        ),
+                                    ],
                                   ),
                                 ),
                               ),
-                              if (m.page == PageId.drawer ||
-                                  (tapToFocus &&
-                                      (m.page == PageId.home ||
-                                          m.page == PageId.edition)))
-                                Positioned.fromRect(
-                                  rect: f.main,
-                                  child: tap(() {
-                                    if (m.page == PageId.drawer) {
-                                      back();
-                                    } else {
-                                      change(() => m.near = !m.near);
-                                    }
-                                  }, const SizedBox.expand()),
-                                ),
                               if (m.page == PageId.today && m.position > 0)
                                 todayOverlay(f, todayPanel(), shown: true)
                               else

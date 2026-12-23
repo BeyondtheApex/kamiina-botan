@@ -1,7 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/widgets.dart';
+import 'package:launcher_sdk/launcher_sdk.dart' show ScreenAction, ScreenEvent;
 import 'package:search_home/folio/motion.dart';
 import 'package:search_home/folio/river.dart';
 
@@ -9,6 +13,8 @@ import 'package:search_home/folio/river.dart';
 Future<void> main() async {
   try {
     await verify().timeout(const Duration(seconds: 25));
+    await verifyLockScene().timeout(const Duration(seconds: 15));
+    await verifyWake().timeout(const Duration(seconds: 12));
     print('River focus lifecycle checks passed');
     exit(0);
   } catch (error, stack) {
@@ -17,14 +23,144 @@ Future<void> main() async {
   }
 }
 
+// Search covers the entire desktop artwork. Sleep must restore the same
+// cover pixels as the launcher, without waiting for a fresh IPC packet.
+Future<void> verifyLockScene() async {
+  final binding = WidgetsBinding.instance;
+  final owner = GlobalKey<_OwnerState>();
+  final capture = GlobalKey();
+  runApp(
+    Directionality(
+      textDirection: TextDirection.ltr,
+      child: RepaintBoundary(
+        key: capture,
+        child: _Owner(key: owner),
+      ),
+    ),
+  );
+  await binding.endOfFrame;
+  final m = owner.currentState!.m;
+  m.near = false;
+  m.jump(PageId.search, 1);
+  Future<List<int>> capturePixels() async {
+    await binding.endOfFrame;
+    final boundary =
+        capture.currentContext!.findRenderObject() as RenderRepaintBoundary;
+    final image = await boundary.toImage(pixelRatio: .2);
+    try {
+      final bytes = (await image.toByteData())!;
+      return [
+        for (var i = 0; i < bytes.lengthInBytes; i += 4) bytes.getUint32(i),
+      ];
+    } finally {
+      image.dispose();
+    }
+  }
+
+  if ((await capturePixels()).toSet().length > 32) {
+    throw StateError('Search must obscure the desktop artwork');
+  }
+  m.resetWallpaperCover();
+  var locked = <int>[];
+  for (var i = 0; i < 100; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    locked = await capturePixels();
+    if (locked.toSet().length > 32) break;
+  }
+  if (locked.toSet().length <= 32 || m.page != PageId.home) {
+    throw StateError('Lock screen did not return to the cover');
+  }
+  m.jump(PageId.home, 0);
+  if (!listEquals(locked, await capturePixels())) {
+    throw StateError('Lock and home framing must match');
+  }
+  m.paired = false;
+  m.syncPaper();
+  if (!m.effects.value.paper || !m.effects.value.bubbles) {
+    throw StateError('Standalone wallpaper lost its decorations');
+  }
+  runApp(const SizedBox.shrink());
+  await binding.endOfFrame;
+}
+
+Future<void> verifyWake() async {
+  final events = StreamController<ScreenEvent>.broadcast(sync: true);
+  final binding = WidgetsBinding.instance;
+  final owner = GlobalKey<_OwnerState>();
+  final ready = Completer<ui.Image>();
+  final previous = ui.Image.onCreate;
+  ui.Image.onCreate = (image) {
+    previous?.call(image);
+    if (image.width == 720 && image.height == 638 && !ready.isCompleted)
+      ready.complete(image);
+  };
+  try {
+    runApp(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: _Owner(key: owner, events: events.stream),
+      ),
+    );
+    final crop = await ready.future;
+    final pixels = (await crop.toByteData())!;
+    if ({
+          for (var i = 0; i < pixels.lengthInBytes; i += 400)
+            pixels.getUint32(i),
+        }.length <
+        64) {
+      throw StateError('Wake cover did not capture the illustration');
+    }
+    await binding.endOfFrame;
+    Future<void> expectCover(ScreenAction action, bool expected) async {
+      events.add(ScreenEvent(action, 0, null));
+      await binding.endOfFrame;
+      final root = owner.currentContext! as Element;
+      var found = false;
+      void scan(Element child) {
+        if (child.widget is RawImage) found = true;
+        child.visitChildren(scan);
+      }
+
+      scan(root);
+      if (found != expected)
+        throw StateError(
+          'Unexpected wake backdrop after $action, expected $expected',
+        );
+    }
+
+    await expectCover(ScreenAction.desktopPause, false);
+    await expectCover(ScreenAction.desktopResume, false);
+    await expectCover(ScreenAction.screenOff, true);
+    await expectCover(ScreenAction.desktopResume, true);
+    await expectCover(ScreenAction.screenOff, true);
+    await expectCover(ScreenAction.screenOn, true);
+    await expectCover(ScreenAction.userPresent, true);
+    await Future<void>.delayed(const Duration(milliseconds: 780));
+    await expectCover(ScreenAction.userPresent, false);
+    await expectCover(ScreenAction.screenOff, true);
+    binding.handleMemoryPressure();
+    await expectCover(ScreenAction.desktopResume, false);
+  } finally {
+    ui.Image.onCreate = previous;
+    runApp(const SizedBox.shrink());
+    await binding.endOfFrame;
+    await events.close();
+  }
+}
+
 class _Owner extends StatefulWidget {
-  const _Owner({super.key});
+  const _Owner({super.key, this.events});
+  final Stream<ScreenEvent>? events;
   @override
   State<_Owner> createState() => _OwnerState();
 }
 
 class _OwnerState extends State<_Owner> with TickerProviderStateMixin {
-  late final m = Motion(true, this)..near = true;
+  // Isolate the artwork pixels from the independently animated background.
+  late final m = Motion(widget.events == null, this)
+    ..near = true
+    ..paired = true
+    ..desktopPaper = false;
   double width = 400;
   bool detail = false;
 
@@ -37,7 +173,9 @@ class _OwnerState extends State<_Owner> with TickerProviderStateMixin {
     child: SizedBox(
       width: width,
       height: 600,
-      child: River(m, key: ValueKey(detail), detail: detail),
+      child: widget.events == null
+          ? River(m, key: ValueKey(detail), detail: detail)
+          : WakeBackdrop(m, events: widget.events),
     ),
   );
 
@@ -217,11 +355,16 @@ Future<void> verify() async {
     await Future<void>.delayed(const Duration(milliseconds: 40));
   }
   expect(10, 'detail standby');
+  late RenderBox detailBox, viewport;
   CustomPainter detailPainter() {
     CustomPainter? found;
     void visit(Element e) {
       if (e.widget is Offstage && (e.widget as Offstage).offstage) return;
-      if (e.widget case CustomPaint(painter: final painter?)) found = painter;
+      if (e.widget is River) viewport = e.findRenderObject()! as RenderBox;
+      if (e.widget case CustomPaint(painter: final painter?)) {
+        found = painter;
+        detailBox = e.findRenderObject()! as RenderBox;
+      }
       e.visitChildren(visit);
     }
 
@@ -243,9 +386,21 @@ Future<void> verify() async {
     throw StateError('Changed parallax ignored');
   }
   m.indexSplit = 0;
-  await frame(PageId.today, .2);
-  if (!detailPainter().shouldRepaint(resting)) {
-    throw StateError('Today must reframe the detail');
+  for (final w in [.2, .65, 1.0, 1.7, .5, 0.0]) {
+    await frame(PageId.today, w);
+    if (detailPainter().shouldRepaint(resting)) {
+      throw StateError('Today repainted the detail just to zoom it');
+    }
+    final rect = Framing(m).detailScene(m.botan);
+    final origin = detailBox.localToGlobal(Offset.zero, ancestor: viewport);
+    final end = detailBox.localToGlobal(
+      detailBox.size.bottomRight(Offset.zero),
+      ancestor: viewport,
+    );
+    if ((origin - rect.topLeft).distance > .001 ||
+        (end - rect.bottomRight).distance > .001) {
+      throw StateError('Today lost its detail framing at $w');
+    }
   }
   await frame(PageId.home, 0);
   await frame(PageId.character, .35);

@@ -590,6 +590,36 @@ abstract class DesktopStrings {
   /// **'English'**
   String get languageName;
 
+  /// No description provided for @desktopPaperHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Paper texture and pink wash'**
+  String get desktopPaperHint;
+
+  /// No description provided for @paperTextureHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Home and lock screen'**
+  String get paperTextureHint;
+
+  /// No description provided for @paperFoil.
+  ///
+  /// In en, this message translates to:
+  /// **'Foil'**
+  String get paperFoil;
+
+  /// No description provided for @paperCotton.
+  ///
+  /// In en, this message translates to:
+  /// **'Cotton'**
+  String get paperCotton;
+
+  /// No description provided for @desktopBubblesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Let existing bubbles drift away'**
+  String get desktopBubblesHint;
+
   /// No description provided for @liveWallpaperHint.
   ///
   /// In en, this message translates to:

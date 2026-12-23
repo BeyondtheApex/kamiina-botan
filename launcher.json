@@ -4,6 +4,7 @@
   "dataFormatVersion": 1,
   "allowOtherWallpapers": false,
   "standaloneWallpaper": true,
+  "wallpaperSupport": {"home": true, "lock": true},
   "name": "Kamiina Botan",
   "themeName": "上伊那ぼたん、酔へる姿は百合の花",
   "entry": "lib/main.dart",

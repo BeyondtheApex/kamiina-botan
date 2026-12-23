@@ -68,8 +68,7 @@ extension Today on _HomeState {
       height: f.shelfHeight,
       child: LauncherPanelHost(
         visible: shown,
-        child: ColoredBox(
-          color: paper,
+        child: ClipRect(
           child: Opacity(
             opacity: ((f.w - .18) / .82).clamp(0, 1),
             child: Padding(
@@ -138,8 +137,7 @@ extension Today on _HomeState {
                       growVertically: true,
                       showEmpty: false,
                       allowPageSwipe: expanded,
-                      pagerBuilder: (_, pages) =>
-                          TodayWidgetDeck(pages: pages, paper: paper),
+                      pagerBuilder: (_, pages) => TodayWidgetDeck(pages: pages),
                       onEdit: () {
                         if (monthOpen) updateView(() => monthOpen = false);
                         if (m.position < 2) m.settle(2);

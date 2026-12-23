@@ -9,6 +9,14 @@ import 'package:launcher_sdk/launcher_sdk.dart';
 import 'package:launcher_runtime/launcher_runtime.dart';
 
 import 'palette.dart';
+import 'paper_effects.dart';
+
+// Folio deliberately returns to the cover at screen-off. USER_PRESENT also
+// handles a missed screen-off. Losing focus or opening Recents is unrelated.
+bool resetsCover(ScreenEvent event) =>
+    event.action == ScreenAction.screenOff ||
+    (event.action == ScreenAction.screenOn && event.keyguardLocked == true) ||
+    event.action == ScreenAction.userPresent;
 
 enum PageId { home, drawer, search, today, edition, switching, character }
 
@@ -28,7 +36,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     Future<void> Function()? onConfiguration,
   }) {
     poseTick = owner.createTicker((_) => _frame());
-    tick = owner.createTicker((_) => _advance());
+    tick = owner.createTicker((_) => _advance(tickFrame: true));
     session = wallpaper && LauncherHost.available
         ? DesktopSession.wallpaper(
             gate: _readiness,
@@ -60,6 +68,70 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
   final bool wallpaper;
+  bool desktopPaper = true, desktopBubbles = false;
+  PaperTexture paperTexture = PaperTexture.foil;
+  bool _locked = false;
+  late final effects = ValueNotifier<PaperSettings>(_effectSettings);
+  PaperSettings get _effectSettings {
+    // A hidden launcher (recents, another app) still owns the background.
+    // Only a lock or standalone wallpaper should override its preferences.
+    final outside = wallpaper && (_locked || (_paperFlags == null && !paired));
+    return (
+      visible: visible,
+      paper: outside || desktopPaper,
+      texture: paperTexture,
+      bubbles: outside || desktopBubbles,
+    );
+  }
+
+  // Keep visual preferences out of the high-frequency pose buffer. A state
+  // topic is replayed when the wallpaper reconnects, including after sleep.
+  static final _paperTopic = LayerTopic<int>(
+    'folio01b.paper.v1',
+    LayerCodec((value) => value, (value) => value as int),
+  );
+  // Non-retained focus signal. Some phones keep the same surface visible
+  // across unlock without sending a wallpaper command.
+  static final _focusTopic = LayerTopic<int>(
+    'folio01b.focus.v1',
+    LayerCodec((value) => value, (value) => value as int),
+  );
+  int? _paperFlags;
+  void syncPaper() {
+    effects.value = _effectSettings;
+    if (wallpaper || !LauncherHost.available) return;
+    final flags =
+        (desktopPaper ? 1 : 0) |
+        (desktopBubbles ? 2 : 0) |
+        (paperTexture == PaperTexture.cotton ? 4 : 0);
+    if (flags == _paperFlags) return;
+    _paperFlags = flags;
+    unawaited(_paperTopic.publish(flags));
+  }
+
+  int _lockRevision = 0;
+  Future<void> _checkKeyguard() async {
+    if (_dead || !_locked) return;
+    final revision = _lockRevision;
+    try {
+      final state = await LiveWallpaper.currentState();
+      if (!_dead &&
+          revision == _lockRevision &&
+          state?.keyguardLocked == false) {
+        _lockChanged(false);
+      }
+    } catch (error) {
+      debugPrint('FOLIO wallpaper state $error');
+    }
+  }
+
+  void _lockChanged(bool locked) {
+    _lockRevision++;
+    if (_locked == locked) return;
+    _locked = locked;
+    syncPaper();
+  }
+
   late final DesktopSession session;
   late final Ticker tick, poseTick;
   late final _clock = SessionClock(LayerClock.nowNs);
@@ -85,6 +157,13 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
 
   double canopy = .75;
   void restoreArtwork(Map data) {
+    if (!wallpaper || _paperFlags == null) {
+      desktopPaper = data['desktopPaper'] != false;
+      desktopBubbles = data['desktopBubbles'] == true;
+      paperTexture = data['paperTexture'] == PaperTexture.cotton.name
+          ? PaperTexture.cotton
+          : PaperTexture.foil;
+    }
     swipeCharacter = data['swipeCharacter'] == true;
     botan = data['character'] == 'botan';
     final v = data['canopy'];
@@ -160,6 +239,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
   final displayRotation = ValueNotifier<int>(0);
   bool _wasLinked = false;
   bool _previewBackground = false;
+  bool samsungWake = false;
   bool get localRiver =>
       !_previewBackground && !paired && (visible || !_wasLinked);
 
@@ -201,6 +281,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
         restoreRate(prefs['sensorHz']);
         restoreSplits(prefs);
         restoreArtwork(prefs);
+        syncPaper();
         amount = (prefs['amount'] as num).toDouble().clamp(0, 1);
         sun = (prefs['sun'] as num).toDouble().clamp(-1, 1);
         near = prefs['near'] == true;
@@ -227,7 +308,22 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     if (value != null) unawaited(_ready.publish(value));
   }
 
+  void resetWallpaperCover() {
+    if (_dead ||
+        !wallpaper ||
+        (page == PageId.home && position == 0 && !running))
+      return;
+    _cancelHome();
+    _resetPanel();
+    notifyListeners();
+  }
+
   void _surfaceChanged(Map state) {
+    final surface = LiveWallpaperState(state);
+    if (!surface.preview && surface.keyguardLocked != null) {
+      _lockChanged(surface.keyguardLocked! && surface.isLockWallpaper != false);
+      if (_locked) resetWallpaperCover();
+    }
     final rotation = state['rotation'];
     if (rotation is int && rotation >= 0 && rotation <= 3) {
       displayRotation.value = rotation;
@@ -320,6 +416,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     if (_dead || paired == online) return;
     paired = online;
     _wasLinked |= online;
+    syncPaper();
     debugPrint('FOLIO paired=$online wallpaper=$wallpaper');
     if (wallpaper) {
       if (!online) {
@@ -327,6 +424,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
         duration = 0;
       } else {
         _resetPose();
+        unawaited(_checkKeyguard());
       }
       _sense();
     }
@@ -338,12 +436,56 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     final ipc = LayerIpc.instance;
     if (wallpaper) {
       listeners.add(
+        LiveWallpaper.screenEvents.listen((event) {
+          if (event.action == ScreenAction.screenOff) {
+            _lockChanged(true);
+          } else if (event.action == ScreenAction.userPresent) {
+            _lockChanged(false);
+          } else if (event.action == ScreenAction.screenOn) {
+            _lockChanged(event.keyguardLocked ?? true);
+          }
+          if (resetsCover(event)) resetWallpaperCover();
+        }),
+      );
+      listeners.add(
+        _focusTopic.watch().listen((_) => unawaited(_checkKeyguard())),
+      );
+      listeners.add(
+        _paperTopic.watch().listen((flags) {
+          if (_dead) return;
+          _paperFlags = flags;
+          desktopPaper = flags & 1 != 0;
+          desktopBubbles = flags & 2 != 0;
+          paperTexture = flags & 4 != 0
+              ? PaperTexture.cotton
+              : PaperTexture.foil;
+          syncPaper();
+        }),
+      );
+      listeners.add(
+        LiveWallpaper.commands.listen((command) {
+          if (!command.preview &&
+              command.action == 'android.wallpaper.keyguardgoingaway') {
+            _lockChanged(false);
+            resetWallpaperCover();
+          }
+        }),
+      );
+      listeners.add(
         FolioPalette.topic.watch().listen((color) {
           _receivedColor = true;
           _reportColor(color);
         }),
       );
     } else {
+      listeners.add(
+        LiveWallpaper.screenEvents.listen((event) {
+          if (event.action == ScreenAction.desktopFocus &&
+              event.keyguardLocked == false) {
+            unawaited(_focusTopic.emit(event.elapsedNs));
+          }
+        }),
+      );
       listeners.add(
         LiveWallpaper.events.listen((event) {
           if (event.method == 'previewBackground') {
@@ -358,13 +500,18 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
         }),
       );
     }
+    syncPaper();
     final link = _link = LayerSession(
       clock: _clock,
       fields: payload.length,
       connections: ipc.connection,
       openBuffer: _openBuffer,
       onError: (error) => debugPrint('FOLIO layer $error'),
-      onDisconnect: () => _peer(false),
+      onDisconnect: () {
+        if (wallpaper) _paperFlags = null;
+        _peer(false);
+        if (wallpaper) syncPaper();
+      },
       onReconnect: wallpaper ? () => _publishReady(reconnect: true) : null,
       snapshot: wallpaper ? null : _snapshot,
       publish: wallpaper ? null : _topic.emit,
@@ -381,7 +528,11 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final info = await LayerBuffer.capabilities();
       if (_dead) return;
-      if (!wallpaper) _setPreviewBackground(info['previewBackground'] == true);
+      if (!wallpaper) {
+        samsungWake = info['folioSamsung'] == true;
+        _setPreviewBackground(info['previewBackground'] == true);
+        if (samsungWake) notifyListeners();
+      }
       shared = info['shared'] == true;
     } catch (error) {
       debugPrint('FOLIO layer capabilities $error');
@@ -535,17 +686,23 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void refresh() {
+    syncPaper();
     _sense();
     notifyListeners();
     _send(force: true);
   }
 
-  void _advance() {
+  void _advance({bool tickFrame = false}) {
     if (!visible) return;
     final wasCovered = _covered;
     if (running) {
       final t = ((_frameUs - began) / duration).clamp(0.0, 1.0), u = 1 - t;
-      position = start + (target - start) * (1 - u * u * u * (1 + 1.5 * t));
+      // A Today return moves the detail edge through 86% of the display.
+      // Ease into that travel rather than spending the first frames at peak speed.
+      final progress = page == PageId.today && target == 0
+          ? t * (.6 + t * (1.8 - 1.4 * t))
+          : 1 - u * u * u * (1 + 1.5 * t);
+      position = start + (target - start) * progress;
       if (t >= 1) {
         duration = 0;
         position = target;
@@ -567,9 +724,15 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     // Once fully covered, the paired writer will deliver the final state
     // or the reversal. Keep ticking on the way back to reveal on time.
     final animate = running && !(_covered && target >= position);
-    if (animate && !tick.isActive) tick.start();
-    if (!animate && tick.isActive) tick.stop();
+    if (!animate) {
+      tick.stop();
+    } else {
+      if (!tick.isActive) tick.start();
+    }
     if (wasCovered && !_covered) _frame();
+    // Keep the shared clock running, but don't rebuild an invisible
+    // illustration. Always paint the boundary crossings and new IPC state.
+    if (tickFrame && wasCovered && _covered) return;
     notifyListeners();
     if (!wallpaper && (!running || _link?.buffered != true || !_clock.shared))
       _send();
@@ -683,6 +846,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     if (_dead || visible == v) return;
     if (!v && !wallpaper && changingCharacter && !running) settle(0);
     visible = v;
+    syncPaper();
     if (!v) _dragFrames.stop();
     _link?.setVisible(v);
     if (v) unawaited(_calibrate());
@@ -728,6 +892,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     poseTick.dispose();
     tilt.dispose();
     displayRotation.dispose();
+    effects.dispose();
     tick.dispose();
     super.dispose();
   }

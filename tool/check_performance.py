@@ -59,7 +59,7 @@ def main():
     print("Checking wallpaper readiness", flush=True)
     run(dart / f"dart{ext}", f"--packages={config}", "test/wallpaper_readiness_test.dart")
     with TemporaryDirectory(prefix="folio-check-") as temp:
-        for name in ("gpu_art", "river_focus", "return_home", "panel_motion"):
+        for name in ("paper_effects", "gpu_art", "river_focus", "return_home", "panel_motion"):
             print(f"Checking {name}", flush=True)
             output = Path(temp) / f"{name}.dill"
             run(dart / f"dartaotruntime{ext}", frontend,
