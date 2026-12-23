@@ -342,8 +342,20 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
     );
   }
 
+  bool _holdingPose = false;
+
+  // The static cover has no parallax. Give both renderers that same pose
+  // until the fade ends, then rebase to the current grip on the first sample.
+  void holdWakePose(bool hold) {
+    if (_dead || wallpaper || _holdingPose == hold) return;
+    _holdingPose = hold;
+    if (hold) tilt.value = Offset.zero;
+    _resetPose();
+    if (hold) _send(force: true);
+  }
+
   void _sample(SensorSample s) {
-    if (_dead || !visible || s.values.length < 2) return;
+    if (_dead || _holdingPose || !visible || s.values.length < 2) return;
     final v = s.values;
     if (!v[0].isFinite || !v[1].isFinite) return;
     if (_zero) {

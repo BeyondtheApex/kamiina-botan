@@ -292,6 +292,20 @@ class _Lighting {
 
 Future<ui.Image> _plane(bool botan, int i, int? width) async {
   final path = 'assets/folio/${botan ? "botan" : "ibuki"}-$i.webp';
+  if (width == null) {
+    try {
+      final compressed = await loadAstcImage(
+        path.replaceFirst('.webp', '.astc'),
+      );
+      if (compressed != null) {
+        if (i == 0) debugPrint('FOLIO ASTC loaded $path');
+        return compressed;
+      }
+      if (i == 0) debugPrint('FOLIO ASTC unavailable, using WebP');
+    } catch (error) {
+      debugPrint('FOLIO ASTC fallback $path $error');
+    }
+  }
   final bytes = await rootBundle.load(path);
   final codec = await ui.instantiateImageCodec(
     bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
@@ -360,6 +374,7 @@ class _WakeBackdropState extends State<WakeBackdrop>
       if (_crop != null && _key == _current) {
         _fade.value = 1;
         _armed = true;
+        m.holdWakePose(true);
         debugPrint('FOLIO wake cover armed');
       } else {
         debugPrint('FOLIO wake cover not cached');
@@ -383,6 +398,7 @@ class _WakeBackdropState extends State<WakeBackdrop>
   }
 
   void _cancel() {
+    if (_armed) m.holdWakePose(false);
     _armed = false;
     _release?.cancel();
     _release = null;
@@ -414,7 +430,9 @@ class _WakeBackdropState extends State<WakeBackdrop>
     final images = <int, ui.Image>{};
     final lighting = _Lighting();
     final botan = m.botan;
-    const width = 720;
+    final width = View.of(context).physicalSize.shortestSide
+        .round()
+        .clamp(1, 1440);
     bool active() =>
         mounted &&
         id == _generation &&
@@ -425,18 +443,21 @@ class _WakeBackdropState extends State<WakeBackdrop>
     try {
       for (var i = 0; i < 6; i++) {
         if (!active()) return;
-        images[i] = await _plane(botan, i, width);
+        images[i] = await _plane(botan, i, null);
       }
       if (!active()) return;
       final rect = Framing(m).main;
-      const scale = width / 400;
+      final scale = width / 400;
       final recorder = ui.PictureRecorder();
       final canvas = Canvas(recorder)..translate(0, -rect.top * scale);
-      _PaintRiver(m, false, images, lighting, botan, 1).draw(
-        canvas,
-        const Size(width * 1.0, pageHeight * scale),
-        neutral: true,
-      );
+      _PaintRiver(
+        m,
+        false,
+        images,
+        lighting,
+        botan,
+        1,
+      ).draw(canvas, Size(width.toDouble(), pageHeight * scale), neutral: true);
       final picture = recorder.endRecording();
       try {
         final crop = await picture.toImage(
@@ -590,22 +611,6 @@ class _RiverState extends State<_Scene> with WidgetsBindingObserver {
     try {
       for (final i in ids) {
         if (!mounted || request != _loadId) return;
-        final path = 'assets/folio/${next ? "botan" : "ibuki"}-$i.webp';
-        if (!widget.detail) {
-          try {
-            final compressed = await loadAstcImage(
-              path.replaceFirst('.webp', '.astc'),
-            );
-            if (compressed != null) {
-              fresh[i] = compressed;
-              if (i == 0) debugPrint('FOLIO ASTC loaded $path');
-              continue;
-            }
-            if (i == 0) debugPrint('FOLIO ASTC unavailable, using WebP');
-          } catch (error) {
-            debugPrint('FOLIO ASTC fallback $path $error');
-          }
-        }
         fresh[i] = await _plane(next, i, widget.detail ? 960 : null);
       }
       if (!mounted || request != _loadId) return;

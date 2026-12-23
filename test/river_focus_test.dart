@@ -88,10 +88,15 @@ Future<void> verifyWake() async {
   final binding = WidgetsBinding.instance;
   final owner = GlobalKey<_OwnerState>();
   final ready = Completer<ui.Image>();
+  final width = binding.platformDispatcher.views.first.physicalSize.shortestSide
+      .round()
+      .clamp(1, 1440);
   final previous = ui.Image.onCreate;
   ui.Image.onCreate = (image) {
     previous?.call(image);
-    if (image.width == 720 && image.height == 638 && !ready.isCompleted)
+    if (image.width == width &&
+        image.height == (354.4 * width / 400).round() &&
+        !ready.isCompleted)
       ready.complete(image);
   };
   try {
@@ -133,7 +138,11 @@ Future<void> verifyWake() async {
     await expectCover(ScreenAction.desktopResume, false);
     await expectCover(ScreenAction.desktopPause, false);
     binding.handleMemoryPressure();
+    final m = owner.currentState!.m;
+    m.tilt.value = const Offset(.6, -.5);
     await expectCover(ScreenAction.screenOff, true);
+    if (m.tilt.value != Offset.zero)
+      throw StateError('Wake cover and wallpaper have different poses');
     binding.handleMemoryPressure();
     await expectCover(ScreenAction.desktopResume, true);
     await expectCover(ScreenAction.screenOff, true);
