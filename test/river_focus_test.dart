@@ -134,16 +134,13 @@ Future<void> verifyWake() async {
     }
 
     await expectCover(ScreenAction.desktopPause, false);
-    binding.handleMemoryPressure();
     await expectCover(ScreenAction.desktopResume, false);
     await expectCover(ScreenAction.desktopPause, false);
-    binding.handleMemoryPressure();
     final m = owner.currentState!.m;
     m.tilt.value = const Offset(.6, -.5);
     await expectCover(ScreenAction.screenOff, true);
     if (m.tilt.value != Offset.zero)
       throw StateError('Wake cover and wallpaper have different poses');
-    binding.handleMemoryPressure();
     await expectCover(ScreenAction.desktopResume, true);
     await expectCover(ScreenAction.screenOff, true);
     await expectCover(ScreenAction.screenOn, true);
@@ -152,7 +149,10 @@ Future<void> verifyWake() async {
     await expectCover(ScreenAction.desktopFocus, true);
     await Future<void>.delayed(const Duration(milliseconds: 550));
     await expectCover(ScreenAction.userPresent, false);
+    await expectCover(ScreenAction.desktopPause, false);
+    await expectCover(ScreenAction.screenOff, true);
     binding.handleMemoryPressure();
+    await expectCover(ScreenAction.desktopResume, false);
     await expectCover(ScreenAction.screenOff, false);
     await expectCover(ScreenAction.desktopResume, false);
   } finally {

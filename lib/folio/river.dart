@@ -346,7 +346,6 @@ class _WakeBackdropState extends State<WakeBackdrop>
   _CoverKey? _key;
   int _generation = 0;
   bool _armed = false;
-  bool _paused = false;
   Motion get m => widget.motion;
   _CoverKey get _current => (m.botan, m.near, m.shadows, m.sun, m.canopy);
 
@@ -367,8 +366,6 @@ class _WakeBackdropState extends State<WakeBackdrop>
 
   void _screen(ScreenEvent event) {
     if (!mounted) return;
-    if (event.action == ScreenAction.desktopPause) _paused = true;
-    if (event.action == ScreenAction.desktopResume) _paused = false;
     if (event.action == ScreenAction.screenOff) {
       _cancel();
       if (_crop != null && _key == _current) {
@@ -495,12 +492,10 @@ class _WakeBackdropState extends State<WakeBackdrop>
 
   @override
   void didHaveMemoryPressure() {
-    // Flutter also sends this for Android TRIM_MEMORY_UI_HIDDEN, which
-    // can precede SCREEN_OFF. Keep only the flattened crop across a pause.
-    if (_crop != null && (_paused || !m.visible || _armed)) return;
+    // DesktopFragment handles UI_HIDDEN separately. Honour actual memory
+    // warnings even if the launcher is currently paused or the cover is armed.
     _drop();
     _clear();
-    _schedule();
   }
 
   @override
